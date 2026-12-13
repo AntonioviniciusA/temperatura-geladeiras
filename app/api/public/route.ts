@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { getDb, ensureEquipmentStatus } from "@/lib/db";
 import { registrosTemperatura, geladeiras } from "@/lib/schema";
 import { eq, sql } from "drizzle-orm";
 
 export async function GET() {
   try {
+    await ensureEquipmentStatus();
     const db = getDb();
     const [geladeirasResult, registrosResult] = await Promise.all([
       db

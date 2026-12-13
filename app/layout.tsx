@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/toaster";
 import "./globals.css";
@@ -10,7 +10,15 @@ export const metadata: Metadata = {
   title: "Controle de Geladeiras - Monitoramento de Temperatura",
   description:
     "Sistema de registro e monitoramento de temperatura de geladeiras",
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [{ url: "/pwa-icon-192.png", sizes: "192x192", type: "image/png" }],
+    apple: [{ url: "/pwa-apple-180.png", sizes: "180x180", type: "image/png" }],
+  },
+  appleWebApp: { capable: true, title: "BPV Geladeiras", statusBarStyle: "default" },
 };
+
+export const viewport: Viewport = { themeColor: "#155b91" };
 
 export default function RootLayout({
   children,

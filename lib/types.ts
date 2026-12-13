@@ -1,3 +1,5 @@
+export type EstadoGeladeira = "ligada" | "desligada" | "arquivada";
+
 export interface Geladeira {
   id: string;
   codigo: string;
@@ -5,6 +7,8 @@ export interface Geladeira {
   local: string;
   criadoEm: string;
   ordem: number;
+  estado?: EstadoGeladeira;
+  estadoDesde?: string | null;
 }
 
 export interface RegistroTemperatura {

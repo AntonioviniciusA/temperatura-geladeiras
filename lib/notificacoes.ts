@@ -42,9 +42,21 @@ export function gerarNotificacoes(
     porGeladeira.set(registro.geladeiraId, lista);
   }
   const notificacoes: NotificacaoInterna[] = [];
+  const emOperacao = geladeiras.filter(g => g.estado !== "desligada" && g.estado !== "arquivada");
+  const desligadas = geladeiras.filter(g => g.estado === "desligada");
+  for (const g of desligadas) {
+    notificacoes.push({
+      id: `desligada:${g.id}:${g.estadoDesde ?? g.criadoEm}`,
+      tipo: "critica",
+      titulo: `Equipamento desligado · ${g.codigo} — ${g.descricao}`,
+      mensagem: `${g.local}: marcado como desligado. Medição suspensa até a reativação.`,
+      dataHora: g.estadoDesde ?? g.criadoEm,
+      geladeiraId: g.id,
+    });
+  }
   let medidasAte9 = 0;
   let criticasAte9 = 0;
-  for (const geladeira of geladeiras) {
+  for (const geladeira of emOperacao) {
     const lista = (porGeladeira.get(geladeira.id) ?? []).sort((a, b) =>
       Date.parse(a.dataHora) - Date.parse(b.dataHora) || a.id.localeCompare(b.id),
     );
@@ -79,7 +91,7 @@ export function gerarNotificacoes(
       id: `resumo:${dia}`,
       tipo: "resumo",
       titulo: "Resumo diário · 9h",
-      mensagem: `${medidasAte9} de ${geladeiras.length} equipamentos medidos antes das 9h; ${geladeiras.length - medidasAte9} pendentes; ${criticasAte9} com variação grave no dia até esse horário.`,
+      mensagem: `${medidasAte9} de ${emOperacao.length} equipamentos medidos antes das 9h; ${emOperacao.length - medidasAte9} pendentes; ${criticasAte9} com variação grave no dia até esse horário.${desligadas.length ? ` ${desligadas.length} desligado(s) atualmente.` : ""}`,
       dataHora: `${dia}T12:00:00.000Z`,
     });
   }

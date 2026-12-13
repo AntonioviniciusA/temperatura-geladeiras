@@ -3,11 +3,13 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import type {
-  Geladeira,
+  Geladeira, EstadoGeladeira,
   RegistroTemperatura,
   MedicaoDiaria,
   Log,
 } from "@/lib/types";
+
+import { estadoAgenda } from "@/lib/agenda-notificacoes";
 
 export function useGeladeiras() {
   const [geladeiras, setGeladeiras] = useState<Geladeira[]>([]);
@@ -108,23 +110,24 @@ export function useGeladeiras() {
   );
 
   // Derivações (sempre atualizadas)
-  const hoje = useMemo(() => new Date().toISOString().split("T")[0], []);
+  const hoje = estadoAgenda(new Date(), "09:00", null).dia;
+  const geladeirasAtivas = useMemo(() => geladeiras.filter(g => g.estado !== "desligada" && g.estado !== "arquivada"), [geladeiras]);
   const registrosHoje = useMemo(
-    () => registros.filter((r) => r.dataHora.startsWith(hoje)),
+    () => registros.filter((r) => Number.isFinite(Date.parse(r.dataHora)) && estadoAgenda(new Date(r.dataHora), "09:00", null).dia === hoje),
     [registros, hoje],
   );
 
   const medicaoHoje: MedicaoDiaria | null = useMemo(() => {
     if (geladeiras.length === 0) return null;
     const medidasIds = new Set(registrosHoje.map((r) => r.geladeiraId));
-    const concluida = geladeiras.every((g) => medidasIds.has(g.id));
+    const concluida = geladeirasAtivas.every((g) => medidasIds.has(g.id));
     return { data: hoje, concluida, registros: registrosHoje };
-  }, [geladeiras, registrosHoje, hoje]);
+  }, [geladeiras, geladeirasAtivas, registrosHoje, hoje]);
 
   const getGeladeirasPendentes = useCallback(() => {
     const medidasIds = new Set(registrosHoje.map((r) => r.geladeiraId));
-    return geladeiras.filter((g) => !medidasIds.has(g.id));
-  }, [geladeiras, registrosHoje]);
+    return geladeirasAtivas.filter((g) => !medidasIds.has(g.id));
+  }, [geladeirasAtivas, registrosHoje]);
 
   // Operações
   const salvarGeladeira = useCallback(
@@ -143,16 +146,23 @@ export function useGeladeiras() {
     [geladeiras.length],
   );
 
-  const removerGeladeira = useCallback(async (id: string) => {
-    const res = await fetch(`/api/geladeiras/${id}`, { method: "DELETE" });
-    if (!res.ok) throw new Error("Erro ao remover");
-    setGeladeiras((prev) => prev.filter((g) => g.id !== id));
-    setRegistros((prev) => prev.filter((r) => r.geladeiraId !== id));
+  const alterarEstadoGeladeira = useCallback(async (id: string, estado: EstadoGeladeira) => {
+    const res = await fetch(`/api/geladeiras/${id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ estado }),
+    });
+    if (!res.ok) throw new Error("Erro ao alterar estado");
+    const atualizada = await res.json();
+    setGeladeiras(prev => prev.map(g => g.id === id ? atualizada : g));
   }, []);
+  const removerGeladeira = useCallback(async (id: string) => {
+    await alterarEstadoGeladeira(id, "arquivada");
+  }, [alterarEstadoGeladeira]);
 
   const reordenarGeladeira = useCallback(
     async (id: string, direcao: "cima" | "baixo") => {
-      const index = geladeiras.findIndex((g) => g.id === id);
+      const ordenaveis = geladeiras.filter(g => g.estado !== "arquivada");
+      const index = ordenaveis.findIndex((g) => g.id === id);
       if (index === -1) return;
 
       let newIndex;
@@ -160,12 +170,12 @@ export function useGeladeiras() {
         if (index === 0) return;
         newIndex = index - 1;
       } else {
-        if (index === geladeiras.length - 1) return;
+        if (index === ordenaveis.length - 1) return;
         newIndex = index + 1;
       }
 
       // Cria uma nova lista e troca as posições diretamente
-      const novaLista = [...geladeiras];
+      const novaLista = [...ordenaveis];
       const [item] = novaLista.splice(index, 1);
       novaLista.splice(newIndex, 0, item);
 
@@ -175,7 +185,7 @@ export function useGeladeiras() {
         ordem: i,
       }));
 
-      setGeladeiras(listaFinal);
+      setGeladeiras([...listaFinal, ...geladeiras.filter(g => g.estado === "arquivada")]);
 
       // Salva todas as ordens no banco (garante que não haja inconsistências)
       try {
@@ -299,6 +309,8 @@ export function useGeladeiras() {
     error,
     salvarGeladeira,
     removerGeladeira,
+    alterarEstadoGeladeira,
+    geladeirasAtivas,
     reordenarGeladeira,
     registrarTemperatura,
     atualizarRegistro,

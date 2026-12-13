@@ -8,6 +8,8 @@ export const geladeiras = sqliteTable('geladeiras', {
   local: text('local').notNull(),
   criadoEm: text('criadoEm').notNull(),
   ordem: integer('ordem').notNull().default(0),
+  estado: text('estado', { enum: ['ligada', 'desligada', 'arquivada'] }).notNull().default('ligada'),
+  estadoDesde: text('estadoDesde'),
 });
 
 export const registrosTemperatura = sqliteTable('registros_temperatura', {

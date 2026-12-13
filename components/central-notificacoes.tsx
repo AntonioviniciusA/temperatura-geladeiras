@@ -79,7 +79,7 @@ export function CentralNotificacoes({
         <div className="flex-1 min-w-0">
           <h2 className="font-semibold">Notificações</h2>
           <p className="text-xs text-muted-foreground" aria-live="polite">
-            {criticas.length ? `${criticas.length} variações graves não lidas` : naoLidas.length ? `${naoLidas.length} não lidas` : "Nenhuma notificação nova"}
+            {criticas.length ? `${criticas.length} alertas críticos não lidos` : naoLidas.length ? `${naoLidas.length} não lidas` : "Nenhuma notificação nova"}
           </p>
         </div>
         <ChevronDown className={`w-5 h-5 transition-transform ${aberta ? "rotate-180" : ""}`} />

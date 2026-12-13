@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
-import { getDb, ensureTables } from "@/lib/db";
+import { getDb, ensureEquipmentStatus } from "@/lib/db";
 import { geladeiras } from "@/lib/schema";
 import { addLog } from "@/lib/logs";
 
 export async function GET() {
   try {
-    await ensureTables();
+    await ensureEquipmentStatus();
     const db = getDb();
     const result = await db.select().from(geladeiras).orderBy(geladeiras.ordem);
     return NextResponse.json(result);
@@ -21,6 +21,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    await ensureEquipmentStatus();
     const db = getDb();
     const { codigo, descricao, local } = await req.json();
     const id = crypto.randomUUID();
