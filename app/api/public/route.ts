@@ -17,6 +17,7 @@ export async function GET() {
           id: registrosTemperatura.id,
           geladeiraId: registrosTemperatura.geladeiraId,
           temperatura: registrosTemperatura.temperatura,
+          origem: registrosTemperatura.origem,
           dataHora: registrosTemperatura.dataHora,
           geladeiraCodigo: geladeiras.codigo,
           geladeiraDescricao: geladeiras.descricao,

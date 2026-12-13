@@ -9,7 +9,7 @@ import type {
   EventoHistorico,
   Anomalia,
 } from "@/lib/types";
-import { calcularMetricas, gerarSugestao } from "@/hooks/use-alertas";
+import { calcularMetricas, gerarSugestao } from "@/lib/notificacoes";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -106,7 +106,7 @@ export function GeladeiraDetalhes({
     [geladeira.id, registros],
   );
 
-  const ultimaTemperatura = historicoOrdenado[0];
+  const ultimaTemperatura = historicoOrdenado.find(r => r.origem !== "estimativa");
   const status = ultimaTemperatura
     ? getStatusTemperatura(ultimaTemperatura.temperatura)
     : null;
@@ -121,7 +121,7 @@ export function GeladeiraDetalhes({
       id: r.id,
       tipo: "medicao" as const,
       dataHora: r.dataHora,
-      detalhes: `Medição registrada: ${r.temperatura}°C`,
+      detalhes: `${r.origem === "estimativa" ? "Estimativa (não medida)" : "Medição registrada"}: ${r.temperatura}°C`,
       temperatura: r.temperatura,
     }));
 

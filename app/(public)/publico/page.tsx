@@ -78,7 +78,7 @@ export default function PublicoPage() {
   const mediasPorGeladeira = useMemo(() => {
     const medias = new Map<string, number>();
     geladeiras.forEach((g) => {
-      const registrosGeladeira = registros.filter((r) => r.geladeiraId === g.id);
+      const registrosGeladeira = registros.filter((r) => r.geladeiraId === g.id && r.origem !== "estimativa");
       if (registrosGeladeira.length > 0) {
         const soma = registrosGeladeira.reduce((acc, r) => acc + r.temperatura, 0);
         medias.set(g.id, soma / registrosGeladeira.length);
@@ -152,6 +152,7 @@ export default function PublicoPage() {
     const inicioMes = startOfMonth(new Date(anoSelecionado, mesIndex, 1));
     const fimMes = endOfMonth(inicioMes);
     const noMes = registros.filter((r) => {
+      if (r.origem === "estimativa") return false;
       const data = parseISO(r.dataHora);
       return isWithinInterval(data, { start: inicioMes, end: fimMes }) &&
         (filtroGeladeira === "todos" || r.geladeiraId === filtroGeladeira);
@@ -421,9 +422,9 @@ export default function PublicoPage() {
                               </TableCell>
                               <TableCell className="text-sm">{registro.geladeiraDescricao}</TableCell>
                               <TableCell className="text-sm">{registro.geladeiraLocal}</TableCell>
-                              <TableCell className="font-semibold">{registro.temperatura}°C</TableCell>
+                              <TableCell className="font-semibold">{registro.temperatura}°C {registro.origem === "estimativa" && <Badge variant="outline">Estimativa</Badge>}</TableCell>
                               <TableCell>
-                                <Badge variant={status.variant}>{status.label}</Badge>
+                                <Badge variant={status.variant}>{registro.origem === "estimativa" ? "Não medida" : status.label}</Badge>
                               </TableCell>
                             </TableRow>
                           );

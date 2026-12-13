@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Bell, Check, ChevronDown, Clock, Trash2 } from "lucide-react";
 import type { Geladeira, RegistroTemperatura } from "@/lib/types";
-import { gerarNotificacoes, FUSO_BPV, VARIACAO_CRITICA, separarNotificacoes, apagarNotificacoesLidas } from "@/lib/notificacoes";
+import { gerarCentralNotificacoes, FUSO_BPV, VARIACAO_CRITICA, separarNotificacoes, apagarNotificacoesLidas } from "@/lib/notificacoes";
 
 const CHAVE_LIDAS = "bpv-notificacoes-lidas-v1";
 const CHAVE_APAGADAS = "bpv-notificacoes-apagadas-v1";
@@ -78,7 +78,7 @@ export function CentralNotificacoes({
     };
   }, [geladeiras, registros]);
 
-  const notificacoes = useMemo(() => gerarNotificacoes(dados.geladeiras, dados.registros, agora), [dados, agora]);
+  const notificacoes = useMemo(() => gerarCentralNotificacoes(dados.geladeiras, dados.registros, agora), [dados, agora]);
   const { visiveis, naoLidas, lidasVisiveis } = separarNotificacoes(notificacoes, lidas, apagadas);
   const criticas = naoLidas.filter(n => n.tipo === "critica");
 
@@ -97,7 +97,7 @@ export function CentralNotificacoes({
   }
 
   return (
-    <section className={`rounded-xl border p-4 bg-card space-y-3 ${criticas.length ? "border-destructive/60" : "border-border"}`} aria-label="Central de notificações">
+    <section className={`rounded-xl border p-4 bg-card space-y-3 ${criticas.length ? "border-destructive/60" : "border-border"}`} aria-label="Central de notificações e alertas">
       <button type="button" onClick={() => setAberta(!aberta)} aria-expanded={aberta}
         className="flex items-center gap-3 w-full text-left min-h-11">
         <div className={`relative shrink-0 p-2.5 rounded-lg ${criticas.length ? "bg-destructive/10 text-destructive" : "bg-secondary text-foreground"}`}>
@@ -105,7 +105,7 @@ export function CentralNotificacoes({
           {naoLidas.length > 0 && <span className="absolute -top-1 -right-1 rounded-full bg-destructive text-destructive-foreground text-[11px] font-bold min-w-5 px-1 text-center">{naoLidas.length}</span>}
         </div>
         <div className="flex-1 min-w-0">
-          <h2 className="font-semibold">Notificações</h2>
+          <h2 className="font-semibold">Notificações e alertas</h2>
           <p className="text-xs text-muted-foreground" aria-live="polite">
             {criticas.length ? `${criticas.length} alertas críticos não lidos` : naoLidas.length ? `${naoLidas.length} não lidas` : "Nenhuma notificação nova"}
           </p>
@@ -131,7 +131,7 @@ export function CentralNotificacoes({
             const lida = lidas.includes(n.id);
             return <li key={n.id} className={`border rounded-lg p-3 space-y-2 ${n.tipo === "critica" ? "border-destructive/30" : "border-border"}`}>
               <div className="flex items-start gap-2">
-                {n.tipo === "critica" ? <AlertTriangle className="w-5 h-5 shrink-0 text-destructive" /> : <Clock className="w-5 h-5 shrink-0 text-primary" />}
+                {n.tipo === "critica" ? <AlertTriangle className="w-5 h-5 shrink-0 text-destructive" /> : n.tipo === "aviso" ? <AlertTriangle className="w-5 h-5 shrink-0 text-warning" /> : <Clock className="w-5 h-5 shrink-0 text-primary" />}
                 <div className="min-w-0 flex-1">
                   <p className="font-medium text-sm break-words">{n.titulo} {!lida && <span className="text-xs text-destructive">• Nova</span>}</p>
                   <p className="text-sm text-muted-foreground break-words">{n.mensagem}</p>

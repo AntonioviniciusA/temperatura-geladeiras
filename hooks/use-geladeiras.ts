@@ -9,6 +9,7 @@ import type {
   Log,
 } from "@/lib/types";
 
+import { LIMITE_LOTE, type PedidoEstimativa, type ResultadoEstimativas } from "@/lib/estimativas";
 import { estadoAgenda } from "@/lib/agenda-notificacoes";
 
 export function useGeladeiras() {
@@ -39,6 +40,7 @@ export function useGeladeiras() {
       // Ordena a lista por ordem
       geladeirasData.sort((a: Geladeira, b: Geladeira) => a.ordem - b.ordem);
 
+      setError(null);
       setGeladeiras(geladeirasData);
       setRegistros(registrosData);
 
@@ -68,7 +70,7 @@ export function useGeladeiras() {
     const medias = new Map<string, number>();
     geladeiras.forEach((g) => {
       const registrosGeladeira = registros.filter(
-        (r) => r.geladeiraId === g.id,
+        (r) => r.geladeiraId === g.id && r.origem !== "estimativa",
       );
       if (registrosGeladeira.length > 0) {
         const soma = registrosGeladeira.reduce(
@@ -113,7 +115,7 @@ export function useGeladeiras() {
   const hoje = estadoAgenda(new Date(), "09:00", null).dia;
   const geladeirasAtivas = useMemo(() => geladeiras.filter(g => g.estado !== "desligada" && g.estado !== "arquivada"), [geladeiras]);
   const registrosHoje = useMemo(
-    () => registros.filter((r) => Number.isFinite(Date.parse(r.dataHora)) && estadoAgenda(new Date(r.dataHora), "09:00", null).dia === hoje),
+    () => registros.filter((r) => r.origem !== "estimativa" && Number.isFinite(Date.parse(r.dataHora)) && estadoAgenda(new Date(r.dataHora), "09:00", null).dia === hoje),
     [registros, hoje],
   );
 
@@ -225,6 +227,27 @@ export function useGeladeiras() {
     [carregarDados],
   );
 
+  const preencherEstimativas = useCallback(async (pedidos: PedidoEstimativa[], senha: string): Promise<ResultadoEstimativas> => {
+    const total = { preenchidos: 0, ignorados: 0 };
+    try {
+      for (let i = 0; i < pedidos.length; i += LIMITE_LOTE) {
+        const res = await fetch("/api/registros/estimativas", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ senha, pedidos: pedidos.slice(i, i + LIMITE_LOTE) }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Falha no lote (HTTP ${res.status}).`);
+        total.preenchidos += data.preenchidos;
+        total.ignorados += data.ignorados;
+      }
+      return total;
+    } catch (e) {
+      throw new Error(`${e instanceof Error ? e.message : "Falha ao preencher"}${total.preenchidos ? ` ${total.preenchidos} estimativa(s) já salvas.` : ""}`);
+    } finally {
+      await carregarDados();
+    }
+  }, [carregarDados]);
+
   const atualizarRegistro = useCallback(
     async (id: string, temperatura: number) => {
       const res = await fetch("/api/registros", {
@@ -261,7 +284,7 @@ export function useGeladeiras() {
   );
 
   const getUltimaTemperatura = useCallback(
-    (id: string) => getHistoricoGeladeira(id)[0] || null,
+    (id: string) => getHistoricoGeladeira(id).find(r => r.origem !== "estimativa") || null,
     [getHistoricoGeladeira],
   );
 
@@ -276,11 +299,12 @@ export function useGeladeiras() {
       geladeiras.map((g) => [g.id, g.codigo + " - " + g.descricao]),
     );
     const csvRows = [
-      ["Data/Hora", "Geladeira", "Temperatura (°C)"],
+      ["Data/Hora", "Geladeira", "Temperatura (°C)", "Origem"],
       ...registros.map((r) => [
         new Date(r.dataHora).toLocaleString("pt-BR"),
         geladeiraMap.get(r.geladeiraId) || r.geladeiraId,
         r.temperatura.toString(),
+        r.origem === "estimativa" ? "Estimativa" : "Medição",
       ]),
     ];
     const csvContent = csvRows.map((row) => row.join(",")).join("\n");
@@ -313,6 +337,7 @@ export function useGeladeiras() {
     geladeirasAtivas,
     reordenarGeladeira,
     registrarTemperatura,
+    preencherEstimativas,
     atualizarRegistro,
     excluirRegistro,
     getGeladeirasPendentes,

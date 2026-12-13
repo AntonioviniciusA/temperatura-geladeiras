@@ -201,7 +201,7 @@ export function RegistrosLogsView({ registros, logs, onUpdate, onDelete, onFillM
                         </button>
                       </div>
                     ) : (
-                      <p className="font-semibold text-lg mt-0.5">{reg.temperatura}°C</p>
+                      <p className="font-semibold text-lg mt-0.5">{reg.temperatura}°C {reg.origem === "estimativa" && <span className="text-xs font-normal text-muted-foreground">Estimativa</span>}</p>
                     )}
                   </div>
                   {!editingId && (
