@@ -282,11 +282,25 @@ export function useAlertas({
         (a) => !alertasLidas.has(a.id) && !dismissedAlertas.has(a.id),
       );
       if (novosAlertas.length > 0) {
-        onNovoAlerta(novosAlertas[0]);
+        const anomalia = novosAlertas[0];
+        const geladeira = geladeiras.find((g) => g.id === anomalia.geladeiraId);
+        if (geladeira) {
+          onNovoAlerta({
+            id: anomalia.id,
+            tipo: anomalia.tipo,
+            severidade: anomalia.severidade,
+            titulo: anomalia.titulo,
+            mensagem: anomalia.descricao,
+            geladeira,
+            temperatura: anomalia.valorAtual,
+            dataHora: new Date(anomalia.dataHora),
+            lida: false,
+          });
+        }
       }
     }
     setUltimoAlertasCount(anomalias.length);
-  }, [anomalias, ultimoAlertasCount, alertasLidas, dismissedAlertas, onNovoAlerta]);
+  }, [anomalias, ultimoAlertasCount, alertasLidas, dismissedAlertas, onNovoAlerta, geladeiras]);
 
   // Converter anomalias em alertas formatados
   const alertas: Alerta[] = useMemo(() => {
