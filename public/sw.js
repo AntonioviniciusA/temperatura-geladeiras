@@ -8,9 +8,8 @@ self.addEventListener("notificationclick", event => {
     const painel = clients.find(client => new URL(client.url).pathname === "/");
     if (painel) {
       await painel.focus();
-      if (event.notification.data?.kind === "test") painel.postMessage({ type: "bpv-notification-test" });
       return;
     }
-    await self.clients.openWindow(event.notification.data?.kind === "test" ? "/#configuracao-notificacoes" : "/");
+    await self.clients.openWindow("/");
   })());
 });
