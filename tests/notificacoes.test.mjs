@@ -41,3 +41,12 @@ test("preserva ocorrência crítica do dia mesmo com nova medição estável e I
   assert.equal(a.length, 1);
   assert.equal(a[0].id, b[0].id);
 });
+
+test("desligadas não ficam pendentes e arquivadas não geram alertas", () => {
+  const desligada = { ...equipamento, estado: "desligada", estadoDesde: "2026-12-13T11:00:00Z" };
+  const arquivada = { ...equipamento, id: "g2", estado: "arquivada" };
+  const resultado = gerarNotificacoes([desligada, arquivada], [], agora("2026-12-13T12:00:00Z"));
+  assert.equal(resultado.length, 2);
+  assert.match(resultado[0].titulo, /Equipamento desligado/);
+  assert.match(resultado[1].mensagem, /0 de 0 equipamentos medidos.*0 pendentes.*1 desligado/);
+});

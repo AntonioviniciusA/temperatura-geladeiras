@@ -33,7 +33,9 @@ export async function ensureTables() {
         descricao TEXT NOT NULL,
         local TEXT NOT NULL,
         criadoEm TEXT NOT NULL,
-        ordem INTEGER DEFAULT 0
+        ordem INTEGER DEFAULT 0,
+        estado TEXT NOT NULL DEFAULT 'ligada',
+        estadoDesde TEXT
       )
     `);
 
@@ -64,4 +66,28 @@ export async function ensureTables() {
   } catch (error) {
     console.error('Erro ao criar/migrar tabelas:', error);
   }
+}
+
+// Migração aditiva e idempotente. Preserva equipamentos e medições existentes.
+let estadoMigration: Promise<void> | undefined;
+export function ensureEquipmentStatus(): Promise<void> {
+  if (!estadoMigration) estadoMigration = (async () => {
+    await ensureTables();
+    const client = createDbClient();
+    try {
+      for (const [campo, ddl] of [
+        ["estado", "ALTER TABLE geladeiras ADD COLUMN estado TEXT NOT NULL DEFAULT 'ligada'"],
+        ["estadoDesde", "ALTER TABLE geladeiras ADD COLUMN estadoDesde TEXT"],
+      ]) {
+        const colunas = await client.execute("PRAGMA table_info(geladeiras)");
+        if (colunas.rows.some(r => r.name === campo)) continue;
+        try { await client.execute(ddl); }
+        catch (error) {
+          const verificacao = await client.execute("PRAGMA table_info(geladeiras)");
+          if (!verificacao.rows.some(r => r.name === campo)) throw error;
+        }
+      }
+    } finally { client.close(); }
+  })().catch(error => { estadoMigration = undefined; throw error; });
+  return estadoMigration;
 }

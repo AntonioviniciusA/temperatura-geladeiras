@@ -122,6 +122,7 @@ function detectarAnomalias(
   const agora = Date.now();
 
   geladeiras.forEach((geladeira) => {
+    if (geladeira.estado === "desligada" || geladeira.estado === "arquivada") return;
     const metricas = calcularMetricas(geladeira.id, registros);
     const registrosGeladeira = registros
       .filter((r) => r.geladeiraId === geladeira.id)

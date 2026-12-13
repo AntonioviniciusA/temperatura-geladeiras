@@ -2,7 +2,7 @@
 "use client";
 
 import { useState, useMemo, useCallback } from "react";
-import type { Geladeira } from "@/lib/types";
+import type { Geladeira, EstadoGeladeira } from "@/lib/types";
 import { useGeladeiras } from "@/hooks/use-geladeiras";
 import { useNotifications } from "@/hooks/use-notifications";
 import { useToast } from "@/components/ui/use-toast";
@@ -63,6 +63,8 @@ export default function Home() {
     error: hookError,
     salvarGeladeira,
     removerGeladeira,
+    alterarEstadoGeladeira,
+    geladeirasAtivas,
     reordenarGeladeira,
     registrarTemperatura,
     atualizarRegistro,
@@ -108,13 +110,7 @@ export default function Home() {
     }
   }, [carregarDados, toast]);
 
-  const {
-    permission,
-    notificationTime,
-    isSupported,
-    requestPermission,
-    updateNotificationTime,
-  } = useNotifications();
+  const notificacoesDispositivo = useNotifications();
 
   // Cache das pendentes: quando o wizard abre, capturamos a lista naquele momento e não muda
   const [cachedPendentes, setCachedPendentes] = useState<Geladeira[]>([]);
@@ -124,6 +120,9 @@ export default function Home() {
   };
 
   const geladeirasPendentes = getGeladeirasPendentes();
+  const geladeirasVisiveis = geladeiras.filter(g => g.estado !== "arquivada");
+  const geladeirasArquivadas = geladeiras.filter(g => g.estado === "arquivada");
+  const [mostrarArquivadas, setMostrarArquivadas] = useState(false);
   const todasMedidas = medicaoHoje?.concluida || false;
   const exibirErro = error || hookError;
   const isLoadError = hookError && !error;
@@ -157,14 +156,14 @@ export default function Home() {
   const handleRemoverGeladeira = async (id: string) => {
     if (
       !confirm(
-        "Tem certeza que deseja remover esta geladeira? Todos os registros serão perdidos.",
+        "Arquivar esta geladeira? Ela sai da rotina de medição, mas o histórico será preservado.",
       )
     )
       return;
     setRemovendoId(id);
     try {
       await removerGeladeira(id);
-      toast({ title: "Removida", description: "Geladeira removida" });
+      toast({ title: "Arquivada", description: "Histórico preservado" });
     } catch (err: any) {
       setError(err.message);
       toast({
@@ -174,6 +173,17 @@ export default function Home() {
       });
     } finally {
       setRemovendoId(null);
+    }
+  };
+
+  const handleEstadoGeladeira = async (id: string, estado: EstadoGeladeira) => {
+    if (estado === "ligada" && !confirm("Confirmar que o equipamento está ligado e deve voltar à rotina de medição?")) return;
+    try {
+      await alterarEstadoGeladeira(id, estado);
+      toast({ title: estado === "ligada" ? "Equipamento reativado" : "Equipamento desligado", description: "Estado salvo. Histórico preservado." });
+    } catch (err: any) {
+      toast({ title: "Erro", description: err.message, variant: "destructive" });
+      throw err;
     }
   };
 
@@ -347,6 +357,9 @@ export default function Home() {
               registros={registros}
               onVoltar={handleFecharDetalhes}
               onNovaMedicao={() => {
+                const equipamento = geladeirasAtivas.find(g => g.id === detalhesGeladeiraId);
+                if (!equipamento) { toast({ title: "Religue o equipamento antes de medir", variant: "destructive" }); return; }
+                setCachedPendentes([equipamento]);
                 handleFecharDetalhes();
                 setShowMedicao(true);
               }}
@@ -396,14 +409,14 @@ export default function Home() {
             <div>
               <p className="text-sm text-muted-foreground">Medição de Hoje</p>
               <p className="text-lg font-semibold">
-                {geladeiras.length === 0
-                  ? "Nenhuma geladeira"
+                {geladeirasAtivas.length === 0
+                  ? "Nenhuma geladeira ligada"
                   : todasMedidas
                     ? "Todas medidas"
-                    : `${geladeirasPendentes.length} de ${geladeiras.length} pendentes`}
+                    : `${geladeirasPendentes.length} de ${geladeirasAtivas.length} pendentes`}
               </p>
             </div>
-            {geladeiras.length > 0 && !todasMedidas && (
+            {geladeirasAtivas.length > 0 && !todasMedidas && (
               <button
                 onClick={iniciarMedicao}
                 className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-xl"
@@ -411,35 +424,29 @@ export default function Home() {
                 <PlayCircle className="w-5 h-5" /> Iniciar
               </button>
             )}
-            {todasMedidas && geladeiras.length > 0 && (
+            {todasMedidas && geladeirasAtivas.length > 0 && (
               <div className="px-4 py-2 bg-accent/20 text-accent rounded-xl">
                 Concluído
               </div>
             )}
           </div>
-          {geladeiras.length > 0 && (
+          {geladeirasAtivas.length > 0 && (
             <div className="mt-4 h-2 bg-secondary rounded-full overflow-hidden">
               <div
                 className="h-full bg-accent transition-all"
                 style={{
-                  width: `${((geladeiras.length - geladeirasPendentes.length) / geladeiras.length) * 100}%`,
+                  width: `${((geladeirasAtivas.length - geladeirasPendentes.length) / geladeirasAtivas.length) * 100}%`,
                 }}
               />
             </div>
           )}
         </div>
 
-        <NotificationSettings
-          permission={permission}
-          notificationTime={notificationTime}
-          isSupported={isSupported}
-          onRequestPermission={requestPermission}
-          onUpdateTime={updateNotificationTime}
-        />
+        <NotificationSettings {...notificacoesDispositivo} />
 
         <section>
           <div className="flex justify-between mb-4">
-            <h2 className="font-semibold">Geladeiras ({geladeiras.length})</h2>
+            <h2 className="font-semibold">Geladeiras ({geladeirasVisiveis.length})</h2>
             {!showForm && (
               <button
                 onClick={() => setShowForm(true)}
@@ -457,7 +464,7 @@ export default function Home() {
                 isLoading={salvando}
               />
             )}
-            {geladeiras.length === 0 && !showForm ? (
+            {geladeirasVisiveis.length === 0 && !showForm ? (
               <div className="text-center p-8 border border-dashed rounded-xl">
                 <Snowflake className="w-12 h-12 mx-auto text-muted-foreground/50" />
                 <p className="mt-2 mb-4">Nenhuma geladeira cadastrada</p>
@@ -469,7 +476,7 @@ export default function Home() {
                 </button>
               </div>
             ) : (
-              geladeiras.map((g, index) => (
+              geladeirasVisiveis.map((g, index) => (
                 <GeladeiraCard
                   key={g.id}
                   geladeira={g}
@@ -477,15 +484,26 @@ export default function Home() {
                   mediaTemperatura={mediasPorGeladeira.get(g.id)}
                   getStatus={getStatusPorGeladeira}
                   onRemover={handleRemoverGeladeira}
+                  onAlterarEstado={(id, estado) => { void handleEstadoGeladeira(id, estado).catch(() => {}); }}
                   onReordenar={handleReordenarGeladeira}
                   onVerDetalhes={handleVerDetalhesGeladeira}
                   isRemovendo={removendoId === g.id}
                   isPrimeiro={index === 0}
-                  isUltimo={index === geladeiras.length - 1}
+                  isUltimo={index === geladeirasVisiveis.length - 1}
                 />
               ))
             )}
           </div>
+          {geladeirasArquivadas.length > 0 && <div className="mt-4 border rounded-xl p-3 bg-card">
+            <button type="button" onClick={() => setMostrarArquivadas(!mostrarArquivadas)} aria-expanded={mostrarArquivadas}
+              className="w-full flex items-center justify-between min-h-11 text-sm font-semibold">
+              Arquivadas ({geladeirasArquivadas.length}) <ChevronDown className="w-5 h-5" />
+            </button>
+            {mostrarArquivadas && geladeirasArquivadas.map(g => <div key={g.id} className="flex items-center justify-between gap-3 border-t py-3">
+              <button className="text-left text-sm font-medium" onClick={() => handleVerDetalhesGeladeira(g.id)}>{g.codigo} — {g.descricao}</button>
+              <button type="button" className="min-h-11 px-3 bg-secondary rounded-lg text-sm font-semibold" onClick={() => { void handleEstadoGeladeira(g.id, "ligada").catch(() => {}); }}>Reativar</button>
+            </div>)}
+          </div>}
         </section>
       </div>
 
@@ -493,6 +511,7 @@ export default function Home() {
         <MedicaoWizard
           geladeiras={cachedPendentes}
           onRegistrar={handleRegistrarTemperatura}
+          onDesligar={(id) => handleEstadoGeladeira(id, "desligada")}
           onFechar={() => setShowMedicao(false)}
         />
       )}
@@ -513,7 +532,7 @@ export default function Home() {
 
       {showFaltantes && (
         <FaltantesView
-          geladeiras={geladeiras}
+          geladeiras={geladeirasAtivas}
           registros={registros}
           onClose={() => setShowFaltantes(false)}
           onRegistrar={registrarTemperatura}

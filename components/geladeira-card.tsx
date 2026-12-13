@@ -1,12 +1,11 @@
 "use client";
-import type { Geladeira, RegistroTemperatura } from "@/lib/types";
+import type { Geladeira, RegistroTemperatura, EstadoGeladeira } from "@/lib/types";
 import {
   Thermometer,
   MapPin,
-  Trash2,
   Loader2,
   ArrowUp,
-  ArrowDown,
+  ArrowDown, Power, Archive,
 } from "lucide-react";
 
 interface GeladeiraCardProps {
@@ -18,6 +17,7 @@ interface GeladeiraCardProps {
     geladeiraId: string,
   ) => { color: string; label: string };
   onRemover: (id: string) => void;
+  onAlterarEstado: (id: string, estado: EstadoGeladeira) => void;
   onReordenar: (id: string, direcao: "cima" | "baixo") => void;
   onVerDetalhes?: (id: string) => void;
   isRemovendo?: boolean;
@@ -31,6 +31,7 @@ export function GeladeiraCard({
   mediaTemperatura,
   getStatus,
   onRemover,
+  onAlterarEstado,
   onReordenar,
   onVerDetalhes,
   isRemovendo,
@@ -69,7 +70,9 @@ export function GeladeiraCard({
           )}
         </div>
         <div className="text-right">
-          {ultimaTemperatura ? (
+          {geladeira.estado === "desligada" ? (
+            <div className="text-warning-foreground rounded-lg bg-warning/20 p-2 font-semibold text-sm flex items-center gap-1"><Power className="w-4 h-4" /> Desligada</div>
+          ) : ultimaTemperatura ? (
             <>
               <div className={`flex items-center gap-1 ${status?.color}`}>
                 <Thermometer className="w-5 h-5" />
@@ -89,7 +92,11 @@ export function GeladeiraCard({
           )}
         </div>
       </div>
-      <div className="flex justify-end items-center gap-2 mt-4 pt-3 border-t">
+      <div className="flex flex-wrap justify-end items-center gap-2 mt-4 pt-3 border-t">
+        <button type="button" onClick={e => { e.stopPropagation(); onAlterarEstado(geladeira.id, geladeira.estado === "desligada" ? "ligada" : "desligada"); }}
+          className="mr-auto flex items-center gap-1 px-2 min-h-10 rounded-lg bg-secondary text-sm font-medium">
+          <Power className="w-4 h-4" /> {geladeira.estado === "desligada" ? "Religar" : "Marcar desligada"}
+        </button>
         <button
           onClick={(e) => {
             e.stopPropagation();
@@ -120,12 +127,12 @@ export function GeladeiraCard({
           }}
           disabled={isRemovendo}
           className="p-1 hover:text-destructive"
-          title="Remover geladeira"
+          title="Arquivar geladeira" aria-label="Arquivar geladeira"
         >
           {isRemovendo ? (
             <Loader2 className="w-4 h-4 animate-spin" />
           ) : (
-            <Trash2 className="w-4 h-4" />
+            <Archive className="w-5 h-5" />
           )}
         </button>
       </div>

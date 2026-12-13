@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { getDb, ensureEquipmentStatus } from "@/lib/db";
 import { registrosTemperatura, geladeiras } from "@/lib/schema";
 import { eq, sql } from "drizzle-orm";
 import { addLog } from "@/lib/logs";
@@ -33,6 +33,13 @@ export async function POST(req: Request) {
     const db = getDb();
     const body = await req.json();
     const { geladeiraId, temperatura, dataHora: providedDataHora } = body;
+    if (typeof temperatura !== "number" || !Number.isFinite(temperatura) || typeof geladeiraId !== "string")
+      return NextResponse.json({ error: "Temperatura inválida" }, { status: 400 });
+    await ensureEquipmentStatus();
+    const [equipamento] = await db.select().from(geladeiras).where(eq(geladeiras.id, geladeiraId));
+    if (!equipamento) return NextResponse.json({ error: "Equipamento não encontrado" }, { status: 404 });
+    if (!providedDataHora && equipamento.estado !== "ligada")
+      return NextResponse.json({ error: "Equipamento fora da rotina de medição" }, { status: 409 });
     const id = crypto.randomUUID();
     const dataHora = providedDataHora
       ? new Date(providedDataHora).toISOString()
@@ -60,6 +67,8 @@ export async function PUT(req: Request) {
   try {
     const db = getDb();
     const { id, temperatura } = await req.json();
+    if (typeof temperatura !== "number" || !Number.isFinite(temperatura))
+      return NextResponse.json({ error: "Temperatura inválida" }, { status: 400 });
 
     const oldRecord = await db
       .select()
