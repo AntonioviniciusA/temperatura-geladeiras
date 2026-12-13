@@ -2,16 +2,19 @@ import { NextResponse } from "next/server";
 import { getDb, ensureEquipmentStatus } from "@/lib/db";
 import { registrosTemperatura, geladeiras } from "@/lib/schema";
 import { eq, sql } from "drizzle-orm";
+import { dataValida } from "@/lib/estimativas";
 import { addLog } from "@/lib/logs";
 
 export async function GET() {
   try {
+    await ensureEquipmentStatus();
     const db = getDb();
     const result = await db
       .select({
         id: registrosTemperatura.id,
         geladeiraId: registrosTemperatura.geladeiraId,
         temperatura: registrosTemperatura.temperatura,
+          origem: registrosTemperatura.origem,
         dataHora: registrosTemperatura.dataHora,
         geladeiraCodigo: geladeiras.codigo,
       })
@@ -30,6 +33,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    await ensureEquipmentStatus();
     const db = getDb();
     const body = await req.json();
     const { geladeiraId, temperatura, dataHora: providedDataHora } = body;
@@ -42,7 +46,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Equipamento fora da rotina de medição" }, { status: 409 });
     const id = crypto.randomUUID();
     const dataHora = providedDataHora
-      ? new Date(providedDataHora).toISOString()
+      ? new Date(typeof providedDataHora === "string" && dataValida(providedDataHora) ? providedDataHora + "T15:00:00Z" : providedDataHora).toISOString()
       : new Date().toISOString();
 
     await db.insert(registrosTemperatura).values({
@@ -65,6 +69,7 @@ export async function POST(req: Request) {
 
 export async function PUT(req: Request) {
   try {
+    await ensureEquipmentStatus();
     const db = getDb();
     const { id, temperatura } = await req.json();
     if (typeof temperatura !== "number" || !Number.isFinite(temperatura))
@@ -75,6 +80,7 @@ export async function PUT(req: Request) {
       .from(registrosTemperatura)
       .where(eq(registrosTemperatura.id, id));
 
+    if (oldRecord[0]?.origem === "estimativa") return NextResponse.json({ error: "Estimativas não podem ser convertidas em medições; exclua a estimativa para registrar uma medição real." }, { status: 409 });
     await db
       .update(registrosTemperatura)
       .set({ temperatura })

@@ -78,7 +78,7 @@ export function HistoricoView({
     const medias = new Map<string, number>();
     geladeiras.forEach((g) => {
       const registrosGeladeira = registros.filter(
-        (r) => r.geladeiraId === g.id,
+        (r) => r.geladeiraId === g.id && r.origem !== "estimativa",
       );
       if (registrosGeladeira.length > 0) {
         const soma = registrosGeladeira.reduce(
@@ -435,12 +435,12 @@ export function HistoricoView({
                                   <span>°C</span>
                                 </div>
                               ) : (
-                                <>{registro.temperatura}°C</>
+                                <>{registro.temperatura}°C {registro.origem === "estimativa" && <Badge variant="outline">Estimativa</Badge>}</>
                               )}
                             </TableCell>
                             <TableCell>
-                              <Badge variant={status.variant}>
-                                {status.label}
+                              <Badge variant={registro.origem === "estimativa" ? "outline" : status.variant}>
+                                {registro.origem === "estimativa" ? "Não medida" : status.label}
                               </Badge>
                             </TableCell>
                             {(onUpdate || onDelete) && (

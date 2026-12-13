@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { getDb, ensureEquipmentStatus } from "@/lib/db";
 import { geladeiras, registrosTemperatura } from "@/lib/schema";
 import { eq } from "drizzle-orm";
 
 export async function GET() {
   try {
+    await ensureEquipmentStatus();
     const db = getDb();
     const hoje = new Date().toISOString().split("T")[0];
     const todasIds = (

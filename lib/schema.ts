@@ -16,6 +16,7 @@ export const registrosTemperatura = sqliteTable('registros_temperatura', {
   id: text('id').primaryKey(),
   geladeiraId: text('geladeiraId').notNull().references(() => geladeiras.id),
   temperatura: real('temperatura').notNull(),
+  origem: text('origem', { enum: ['medicao', 'estimativa'] }).notNull().default('medicao'),
   dataHora: text('dataHora').notNull(),
 });
 

@@ -15,7 +15,6 @@ import { RegistrosLogsView } from "@/components/registros-logs-view";
 import { HistoricoView } from "@/components/historico-view";
 import { QRCodeDialog } from "@/components/qrcode-dialog";
 import { FaltantesView } from "@/components/faltantes-view";
-import { DashboardAlertas } from "@/components/dashboard-alertas";
 import { GeladeiraDetalhes } from "@/components/geladeira-detalhes";
 import {
   Thermometer,
@@ -30,7 +29,6 @@ import {
   Calendar as CalendarIcon,
   QrCode,
   AlertTriangle,
-  Bell,
   RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,7 +42,6 @@ export default function Home() {
   const [showHistorico, setShowHistorico] = useState(false);
   const [showQRCode, setShowQRCode] = useState(false);
   const [showFaltantes, setShowFaltantes] = useState(false);
-  const [showAlertas, setShowAlertas] = useState(false);
   const [showDetalhesGeladeira, setShowDetalhesGeladeira] = useState(false);
   const [detalhesGeladeiraId, setDetalhesGeladeiraId] = useState<string | null>(
     null,
@@ -67,6 +64,7 @@ export default function Home() {
     geladeirasAtivas,
     reordenarGeladeira,
     registrarTemperatura,
+    preencherEstimativas,
     atualizarRegistro,
     excluirRegistro,
     getGeladeirasPendentes,
@@ -86,7 +84,6 @@ export default function Home() {
   const handleVerDetalhesGeladeira = useCallback((geladeiraId: string) => {
     setDetalhesGeladeiraId(geladeiraId);
     setShowDetalhesGeladeira(true);
-    setShowAlertas(false);
   }, []);
 
   const handleFecharDetalhes = useCallback(() => {
@@ -291,20 +288,7 @@ export default function Home() {
 
         {/* Botões de Ações */}
         <section>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            <button
-              onClick={() => setShowAlertas(!showAlertas)}
-              className={`flex flex-col items-center justify-center gap-2 p-4 border rounded-xl transition-colors ${
-                showAlertas
-                  ? "bg-destructive/10 border-destructive/50"
-                  : "bg-card hover:bg-secondary/20"
-              }`}
-            >
-              <div className="relative">
-                <Bell className="w-5 h-5 text-destructive" />
-              </div>
-              <span className="font-semibold text-sm">Alertas</span>
-            </button>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <button
               onClick={() => setShowHistorico(true)}
               className="flex flex-col items-center justify-center gap-2 p-4 bg-card border rounded-xl hover:bg-secondary/20 transition-colors"
@@ -335,19 +319,6 @@ export default function Home() {
             </button>
           </div>
         </section>
-
-        {/* Dashboard de Alertas */}
-        {showAlertas && !showDetalhesGeladeira && (
-          <div className="animate-in fade-in slide-in-from-top-2 duration-200">
-            <DashboardAlertas
-              geladeiras={geladeiras}
-              registros={registros}
-              onVerDetalhes={handleVerDetalhesGeladeira}
-              autoRefresh={true}
-              intervaloRefresh={5 * 60 * 1000}
-            />
-          </div>
-        )}
 
         {/* Detalhes da Geladeira */}
         {showDetalhesGeladeira && detalhesGeladeiraId && (
@@ -536,6 +507,7 @@ export default function Home() {
           registros={registros}
           onClose={() => setShowFaltantes(false)}
           onRegistrar={registrarTemperatura}
+          onPreencherEstimativas={preencherEstimativas}
         />
       )}
     </main>

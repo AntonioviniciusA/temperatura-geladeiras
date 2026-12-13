@@ -18,13 +18,17 @@ function createDbClient() {
   return createClient({ url, authToken });
 }
 
+let clientCompartilhado: ReturnType<typeof createDbClient> | undefined;
+export function getDbClient() {
+  return clientCompartilhado ??= createDbClient();
+}
 export function getDb() {
-  return drizzle(createDbClient(), { schema });
+  return drizzle(getDbClient(), { schema });
 }
 
 export async function ensureTables() {
+  const client = createDbClient();
   try {
-    const client = createDbClient();
 
     await client.execute(`
       CREATE TABLE IF NOT EXISTS geladeiras (
@@ -44,6 +48,7 @@ export async function ensureTables() {
         id TEXT PRIMARY KEY,
         geladeiraId TEXT NOT NULL,
         temperatura REAL NOT NULL,
+        origem TEXT NOT NULL DEFAULT 'medicao',
         dataHora TEXT NOT NULL,
         FOREIGN KEY (geladeiraId) REFERENCES geladeiras(id)
       )
@@ -65,7 +70,8 @@ export async function ensureTables() {
     }
   } catch (error) {
     console.error('Erro ao criar/migrar tabelas:', error);
-  }
+    throw error;
+  } finally { client.close(); }
 }
 
 // Migração aditiva e idempotente. Preserva equipamentos e medições existentes.
@@ -87,6 +93,15 @@ export function ensureEquipmentStatus(): Promise<void> {
           if (!verificacao.rows.some(r => r.name === campo)) throw error;
         }
       }
+      const colunasRegistro = await client.execute("PRAGMA table_info(registros_temperatura)");
+      if (!colunasRegistro.rows.some(r => r.name === "origem")) {
+        try { await client.execute("ALTER TABLE registros_temperatura ADD COLUMN origem TEXT NOT NULL DEFAULT 'medicao'"); }
+        catch (error) {
+          const verificacao = await client.execute("PRAGMA table_info(registros_temperatura)");
+          if (!verificacao.rows.some(r => r.name === "origem")) throw error;
+        }
+      }
+      await client.execute("CREATE INDEX IF NOT EXISTS idx_registro_geladeira_data ON registros_temperatura(geladeiraId, dataHora)");
     } finally { client.close(); }
   })().catch(error => { estadoMigration = undefined; throw error; });
   return estadoMigration;

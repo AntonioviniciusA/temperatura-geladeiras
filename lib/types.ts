@@ -15,6 +15,7 @@ export interface RegistroTemperatura {
   id: string;
   geladeiraId: string;
   temperatura: number;
+  origem?: "medicao" | "estimativa";
   dataHora: string;
 }
 

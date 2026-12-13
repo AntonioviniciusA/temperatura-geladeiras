@@ -35,12 +35,14 @@ import {
   subDays,
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import { diaBrasilia, indexarRegistros, mediaVizinha, type PedidoEstimativa, type ResultadoEstimativas } from "@/lib/estimativas";
 import { useToast } from "@/components/ui/use-toast";
 
 interface FaltantesViewProps {
   geladeiras: Geladeira[];
   registros: RegistroTemperatura[];
   onClose: () => void;
+  onPreencherEstimativas: (pedidos: PedidoEstimativa[], senha: string) => Promise<ResultadoEstimativas>;
   onRegistrar: (
     geladeiraId: string,
     temp: number,
@@ -58,8 +60,9 @@ export function FaltantesView({
   registros,
   onClose,
   onRegistrar,
+  onPreencherEstimativas,
 }: FaltantesViewProps) {
-  const hoje = new Date();
+  const hoje = parseISO(diaBrasilia(new Date()));
   const ontem = subDays(hoje, 1);
 
   const [anoSelecionado, setAnoSelecionado] = useState<number>(ontem.getFullYear());
@@ -68,7 +71,11 @@ export function FaltantesView({
   const [editandoDia, setEditandoDia] = useState<{ gid: string; dataISO: string } | null>(null);
   const [editValor, setEditValor] = useState<string>("");
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [savingDay, setSavingDay] = useState<string | null>(null);
+  const [pedidosMedia, setPedidosMedia] = useState<PedidoEstimativa[] | null>(null);
+  const [senhaMestre, setSenhaMestre] = useState("");
+  const [preenchendo, setPreenchendo] = useState(false);
+  const [erroMedia, setErroMedia] = useState("");
+  const indice = useMemo(() => indexarRegistros(registros), [registros]);
   const { toast } = useToast();
 
   const anosDisponiveis = useMemo(() => {
@@ -81,26 +88,10 @@ export function FaltantesView({
   }, [registros]);
 
   const getTemperaturaDia = (gid: string, data: Date) => {
-    const diaISO = data.toISOString().split("T")[0];
-    const encontrados = registros.filter((r) => {
-      if (r.geladeiraId !== gid) return false;
-      return r.dataHora.startsWith(diaISO);
-    });
-    if (encontrados.length === 0) return null;
-    return encontrados.reduce((acc, r) => acc + r.temperatura, 0) / encontrados.length;
+    const dados = indice.get(gid + ":" + format(data, "yyyy-MM-dd"));
+    return dados ? dados.soma / dados.total : null;
   };
-
-  const getSugestaoMedia = (gid: string, data: Date) => {
-    const diaAnterior = subDays(data, 1);
-    const diaPosterior = addDays(data, 1);
-    const tAnterior = getTemperaturaDia(gid, diaAnterior);
-    const tPosterior = getTemperaturaDia(gid, diaPosterior);
-    const vizinhos: number[] = [];
-    if (tAnterior !== null) vizinhos.push(tAnterior);
-    if (tPosterior !== null) vizinhos.push(tPosterior);
-    if (vizinhos.length === 0) return null;
-    return vizinhos.reduce((a, b) => a + b, 0) / vizinhos.length;
-  };
+  const getSugestaoMedia = (gid: string, data: Date) => mediaVizinha(indice, gid, format(data, "yyyy-MM-dd"));
 
   const dadosMes = useMemo(() => {
     if (geladeiras.length === 0) return [];
@@ -124,16 +115,16 @@ export function FaltantesView({
     }> = [];
     for (const d of diasDoMes) {
       if (d > ontem) break;
-      const porGeladeira = geladeirasFiltradas.map((g) => ({
+      const porGeladeira = geladeirasFiltradas.filter(g => format(d, "yyyy-MM-dd") >= diaBrasilia(g.criadoEm)).map((g) => ({
         geladeira: g,
         temperatura: getTemperaturaDia(g.id, d),
         sugestao: getSugestaoMedia(g.id, d),
-        idRow: `${g.id}-${d.toISOString().split("T")[0]}`,
+        idRow: `${g.id}-${format(d, "yyyy-MM-dd")}`,
       }));
       const faltantesNoDia = porGeladeira.filter((p) => p.temperatura === null).length;
       resultado.push({
         data: d,
-        dataISO: d.toISOString().split("T")[0],
+        dataISO: format(d, "yyyy-MM-dd"),
         porGeladeira,
         faltantesNoDia,
         totalNoDia: porGeladeira.length,
@@ -190,9 +181,9 @@ export function FaltantesView({
     }
   };
 
-  const iniciarEdicao = (gid: string, dataISO: string, sugestao: number | null) => {
+  const iniciarEdicao = (gid: string, dataISO: string) => {
     setEditandoDia({ gid, dataISO });
-    setEditValor(sugestao !== null ? sugestao.toFixed(1) : "");
+    setEditValor("");
   };
 
   const cancelarEdicao = () => {
@@ -201,15 +192,11 @@ export function FaltantesView({
   };
 
   const salvarEdicao = async (gid: string, dataISO: string, usarSugestao: boolean = false) => {
-    let tempStr = editValor;
     if (usarSugestao) {
-      const s = getSugestaoMedia(gid, parseISO(dataISO));
-      if (s === null) {
-        toast({ title: "Aviso", description: "Sem dados para média de dias vizinhos" });
-        return;
-      }
-      tempStr = s.toFixed(1);
+      solicitarMedia([{ geladeiraId: gid, dia: dataISO }]);
+      return;
     }
+    const tempStr = editValor;
     const temp = parseFloat(tempStr.replace(",", "."));
     if (isNaN(temp)) {
       toast({ title: "Erro", description: "Temperatura inválida", variant: "destructive" });
@@ -231,54 +218,42 @@ export function FaltantesView({
     }
   };
 
-  const preencherDiaComMedia = async (dia: typeof diasComFaltantes[0]) => {
-    if (!confirm(`Preencher ${dia.faltantesNoDia} registro(s) faltante(s) de ${format(dia.data, "dd/MM/yyyy", { locale: ptBR })} com média dos dias vizinhos?`)) return;
-    setSavingDay(dia.dataISO);
-    let countOk = 0;
-    let countFalha = 0;
-    for (const p of dia.porGeladeira) {
-      if (p.temperatura !== null) continue;
-      const sugestao = getSugestaoMedia(p.geladeira.id, dia.data);
-      if (sugestao === null) continue;
-      try {
-        setSavingId(p.idRow);
-        await onRegistrar(p.geladeira.id, sugestao, dia.dataISO);
-        countOk++;
-      } catch {
-        countFalha++;
-      }
+  const solicitarMedia = (pedidos: PedidoEstimativa[]) => {
+    if (preenchendo || savingId) return;
+    if (!pedidos.length) {
+      toast({ title: "Sem estimativas disponíveis", description: "É necessária uma medição real em pelo menos um dos dias vizinhos." });
+      return;
     }
-    setSavingId(null);
-    setSavingDay(null);
-    toast({
-      title: format(dia.data, "dd/MM/yyyy", { locale: ptBR }),
-      description: `Preenchidos: ${countOk}${countFalha > 0 ? ` | Falhas: ${countFalha}` : ""}`,
-    });
+    setErroMedia("");
+    setSenhaMestre("");
+    setPedidosMedia(pedidos);
   };
-
-  const preencherTodosComMedia = async () => {
-    if (!confirm(`Preencher automaticamente ${totalRegistrosFaltantes} registro(s) faltante(s) em ${totalDiasComFaltantes} dia(s) com a média dos dias vizinhos?`)) return;
-    let countOk = 0;
-    let countFalha = 0;
-    for (const dia of diasComFaltantes) {
-      for (const p of dia.porGeladeira) {
-        if (p.temperatura !== null) continue;
-        const sugestao = getSugestaoMedia(p.geladeira.id, dia.data);
-        if (sugestao === null) continue;
-        try {
-          setSavingId(p.idRow);
-          await onRegistrar(p.geladeira.id, sugestao, dia.dataISO);
-          countOk++;
-        } catch {
-          countFalha++;
-        }
-      }
+  const pedidosDia = (dia: typeof diasComFaltantes[0]) => dia.porGeladeira
+    .filter(p => p.temperatura === null && p.sugestao !== null)
+    .map(p => ({ geladeiraId: p.geladeira.id, dia: dia.dataISO }));
+  const preencherDiaComMedia = (dia: typeof diasComFaltantes[0]) => solicitarMedia(pedidosDia(dia));
+  const preencherTodosComMedia = () => solicitarMedia(diasComFaltantes.flatMap(pedidosDia));
+  const cancelarMedia = () => {
+    if (preenchendo) return;
+    setPedidosMedia(null);
+    setSenhaMestre("");
+    setErroMedia("");
+  };
+  const confirmarMedia = async () => {
+    if (!pedidosMedia || !senhaMestre || preenchendo) return;
+    setPreenchendo(true);
+    setErroMedia("");
+    try {
+      const resultado = await onPreencherEstimativas(pedidosMedia, senhaMestre);
+      toast({ title: "Estimativas salvas", description: `${resultado.preenchidos} preenchidas; ${resultado.ignorados} ignoradas (já existentes ou sem dados válidos).` });
+      setPedidosMedia(null);
+      cancelarEdicao();
+    } catch (err) {
+      setErroMedia(err instanceof Error ? err.message : "Não foi possível preencher.");
+    } finally {
+      setSenhaMestre("");
+      setPreenchendo(false);
     }
-    setSavingId(null);
-    toast({
-      title: "Concluído",
-      description: `Preenchidos: ${countOk} registros em ${totalDiasComFaltantes} dia(s)${countFalha > 0 ? ` | Falhas: ${countFalha}` : ""}`,
-    });
   };
 
   const showGeladeiraCol = filtroGeladeira === "todos" && geladeiras.length > 1;
@@ -299,7 +274,7 @@ export function FaltantesView({
               </div>
             )}
           </CardTitle>
-          <Button variant="ghost" size="icon" onClick={onClose}>
+          <Button variant="ghost" size="icon" disabled={preenchendo} onClick={onClose}>
             <X className="w-5 h-5" />
           </Button>
         </CardHeader>
@@ -347,7 +322,7 @@ export function FaltantesView({
                 <Filter className="w-4 h-4 mr-1" /> Limpar
               </Button>
               {totalRegistrosFaltantes > 0 && (
-                <Button onClick={preencherTodosComMedia} className="flex items-center gap-1">
+                <Button disabled={preenchendo || !!savingId} onClick={preencherTodosComMedia} className="flex items-center gap-1">
                   <Sparkles className="w-4 h-4" /> Preencher todos
                 </Button>
               )}
@@ -366,7 +341,7 @@ export function FaltantesView({
             <div className="space-y-4">
               {diasComFaltantes.map((dia) => {
                 const isWeekend = dia.data.getDay() === 0 || dia.data.getDay() === 6;
-                const isSavingDay = savingDay === dia.dataISO;
+                const isSavingDay = preenchendo;
                 return (
                   <Card key={dia.dataISO} className={isWeekend ? "border-yellow-300/50" : ""}>
                     <CardHeader className="py-3 px-4 flex flex-row items-center justify-between space-y-0 bg-secondary/20">
@@ -386,7 +361,7 @@ export function FaltantesView({
                       <Button
                         size="sm"
                         onClick={() => preencherDiaComMedia(dia)}
-                        disabled={isSavingDay}
+                        disabled={isSavingDay || !!savingId}
                         className="flex items-center gap-1"
                       >
                         <Sparkles className="w-4 h-4" />
@@ -409,7 +384,7 @@ export function FaltantesView({
                             {dia.porGeladeira.map((p) => {
                               const isEditing = editandoDia?.gid === p.geladeira.id &&
                                 editandoDia?.dataISO === dia.dataISO;
-                              const isSaving = savingId === p.idRow;
+                              const isSaving = preenchendo || savingId === p.idRow;
                               return (
                                 <tr key={p.idRow} className={isSaving ? "opacity-50" : ""}>
                                   {showGeladeiraCol && (
@@ -422,7 +397,7 @@ export function FaltantesView({
                                     {p.temperatura !== null ? (
                                       <Badge variant="default">
                                         <Thermometer className="w-3 h-3 mr-1" />
-                                        {p.temperatura.toFixed(1)}°C
+                                        {p.temperatura.toFixed(1)}°C{indice.get(p.geladeira.id + ":" + dia.dataISO)?.quantidadeReal === 0 ? " · Estimativa" : ""}
                                       </Badge>
                                     ) : (
                                       <Badge variant="destructive">Sem registro</Badge>
@@ -474,17 +449,8 @@ export function FaltantesView({
                                           <Button
                                             size="sm"
                                             variant="secondary"
-                                            onClick={() => {
-                                              if (!confirm(`Usar média dos dias vizinhos (${p.sugestao.toFixed(1)}°C)?`)) return;
-                                              setSavingId(p.idRow);
-                                              onRegistrar(p.geladeira.id, p.sugestao!, dia.dataISO)
-                                                .then(() => toast({
-                                                  title: "Sucesso",
-                                                  description: `Média aplicada: ${p.sugestao!.toFixed(1)}°C`,
-                                                }))
-                                                .catch((e) => toast({ title: "Erro", description: e.message, variant: "destructive" }))
-                                                .finally(() => setSavingId(null));
-                                            }}
+                                            disabled={isSaving}
+                                            onClick={() => solicitarMedia([{ geladeiraId: p.geladeira.id, dia: dia.dataISO }])}
                                             title={`Média sugerida: ${p.sugestao.toFixed(1)}°C`}
                                           >
                                             <Sparkles className="w-3 h-3 mr-1" />
@@ -494,7 +460,8 @@ export function FaltantesView({
                                         <Button
                                           size="sm"
                                           variant="secondary"
-                                          onClick={() => iniciarEdicao(p.geladeira.id, dia.dataISO, p.sugestao)}
+                                          disabled={isSaving}
+                                          onClick={() => iniciarEdicao(p.geladeira.id, dia.dataISO)}
                                         >
                                           <Edit3 className="w-3 h-3 mr-1" /> Digitar
                                         </Button>
@@ -515,6 +482,23 @@ export function FaltantesView({
           )}
         </CardContent>
       </Card>
+      {pedidosMedia && (
+        <div className="absolute inset-0 bg-black/60 flex items-center justify-center p-4 z-[60]">
+          <form className="bg-card border rounded-xl p-5 w-full max-w-sm space-y-4" role="dialog" aria-modal="true" aria-label="Autorizar estimativas" onSubmit={e => { e.preventDefault(); void confirmarMedia(); }}>
+            <h2 className="text-lg font-semibold">Autorizar preenchimento pela média</h2>
+            <p className="text-sm text-muted-foreground">{pedidosMedia.length} registro(s) serão estimados com base em medições reais dos dias vizinhos. Não substituem medições reais.</p>
+            <label className="block text-sm font-medium">Senha mestre
+              <input type="password" autoFocus autoComplete="off" value={senhaMestre} onChange={e => setSenhaMestre(e.target.value)} required disabled={preenchendo} className="block w-full mt-2 h-12 rounded-md border bg-background px-3 text-base" />
+            </label>
+            {erroMedia && <p role="alert" className="text-sm text-destructive">{erroMedia}</p>}
+            {preenchendo && <p role="status" className="text-sm">Salvando em lotes. Aguarde…</p>}
+            <div className="grid grid-cols-2 gap-2">
+              <Button type="button" variant="outline" disabled={preenchendo} onClick={cancelarMedia}>Cancelar</Button>
+              <Button type="submit" disabled={preenchendo || !senhaMestre}>{preenchendo ? "Salvando…" : "Confirmar"}</Button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
