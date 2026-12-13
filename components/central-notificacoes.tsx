@@ -1,11 +1,22 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Bell, Check, ChevronDown, Clock } from "lucide-react";
+import { AlertTriangle, Bell, Check, ChevronDown, Clock, Trash2 } from "lucide-react";
 import type { Geladeira, RegistroTemperatura } from "@/lib/types";
-import { gerarNotificacoes, FUSO_BPV, VARIACAO_CRITICA } from "@/lib/notificacoes";
+import { gerarNotificacoes, FUSO_BPV, VARIACAO_CRITICA, separarNotificacoes, apagarNotificacoesLidas } from "@/lib/notificacoes";
 
 const CHAVE_LIDAS = "bpv-notificacoes-lidas-v1";
+const CHAVE_APAGADAS = "bpv-notificacoes-apagadas-v1";
+
+function lerIds(chave: string): string[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(chave) || "[]");
+    return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : [];
+  } catch { return []; }
+}
+function salvarIds(chave: string, ids: string[]) {
+  try { localStorage.setItem(chave, JSON.stringify(ids)); } catch { /* mantém o estado da sessão */ }
+}
 type Dados = { geladeiras: Geladeira[]; registros: RegistroTemperatura[] };
 
 export function CentralNotificacoes({
@@ -14,15 +25,24 @@ export function CentralNotificacoes({
   const [dados, setDados] = useState<Dados>({ geladeiras, registros });
   const [agora, setAgora] = useState(() => new Date());
   const [lidas, setLidas] = useState<string[]>([]);
+  const [apagadas, setApagadas] = useState<string[]>([]);
   const [aberta, setAberta] = useState(false);
   const [falha, setFalha] = useState(false);
   const [sincronizado, setSincronizado] = useState(false);
 
   useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(CHAVE_LIDAS) || "[]");
-      if (Array.isArray(saved)) setLidas(saved.filter((id): id is string => typeof id === "string"));
-    } catch { /* O painel funciona mesmo sem armazenamento local. */ }
+    function sincronizar() {
+      setLidas(lerIds(CHAVE_LIDAS));
+      setApagadas(lerIds(CHAVE_APAGADAS));
+    }
+    sincronizar();
+    const atualizarOutrasAbas = (event: StorageEvent) => {
+      if (event.key === CHAVE_LIDAS) setLidas(lerIds(CHAVE_LIDAS));
+      if (event.key === CHAVE_APAGADAS) setApagadas(lerIds(CHAVE_APAGADAS));
+      if (event.key === null) sincronizar();
+    };
+    window.addEventListener("storage", atualizarOutrasAbas);
+    return () => window.removeEventListener("storage", atualizarOutrasAbas);
   }, []);
 
   useEffect(() => {
@@ -59,13 +79,21 @@ export function CentralNotificacoes({
   }, [geladeiras, registros]);
 
   const notificacoes = useMemo(() => gerarNotificacoes(dados.geladeiras, dados.registros, agora), [dados, agora]);
-  const naoLidas = notificacoes.filter(n => !lidas.includes(n.id));
+  const { visiveis, naoLidas, lidasVisiveis } = separarNotificacoes(notificacoes, lidas, apagadas);
   const criticas = naoLidas.filter(n => n.tipo === "critica");
 
   function marcarLidas(ids: string[]) {
-    const novas = [...new Set([...lidas, ...ids])].slice(-2000);
+    const novas = [...new Set([...lerIds(CHAVE_LIDAS), ...lidas, ...ids])].slice(-2000);
     setLidas(novas);
-    try { localStorage.setItem(CHAVE_LIDAS, JSON.stringify(novas)); } catch { /* sessão atual */ }
+    salvarIds(CHAVE_LIDAS, novas);
+  }
+
+  function apagarLidas(ids: string[]) {
+    const novas = apagarNotificacoesLidas(
+      ids, [...lidas, ...lerIds(CHAVE_LIDAS)], [...apagadas, ...lerIds(CHAVE_APAGADAS)],
+    );
+    setApagadas(novas);
+    salvarIds(CHAVE_APAGADAS, novas);
   }
 
   return (
@@ -90,12 +118,16 @@ export function CentralNotificacoes({
       {aberta && <>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground">Variação ≥ {VARIACAO_CRITICA} °C · Resumo às 9h (Brasília)</p>
-          <button type="button" disabled={!naoLidas.length} onClick={() => marcarLidas(naoLidas.map(n => n.id))}
-            className="text-sm text-primary disabled:opacity-50 flex items-center gap-1 min-h-10"><Check className="w-4 h-4" /> Marcar todas como lidas</button>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <button type="button" disabled={!naoLidas.length} onClick={() => marcarLidas(naoLidas.map(n => n.id))}
+              className="text-sm text-primary disabled:opacity-50 flex items-center gap-1 min-h-10"><Check className="w-4 h-4" /> Marcar todas como lidas</button>
+            <button type="button" disabled={!lidasVisiveis.length} onClick={() => apagarLidas(lidasVisiveis.map(n => n.id))}
+              className="text-sm text-destructive disabled:opacity-50 flex items-center gap-1 min-h-10"><Trash2 className="w-4 h-4" /> Apagar lidas ({lidasVisiveis.length})</button>
+          </div>
         </div>
-        {!notificacoes.length && <p className="text-sm text-muted-foreground py-3">Nenhuma ocorrência ou resumo disponível neste momento.</p>}
+        {!visiveis.length && <p className="text-sm text-muted-foreground py-3">Nenhuma notificação no painel.</p>}
         <ul className="space-y-2 max-h-[28rem] overflow-y-auto">
-          {notificacoes.map(n => {
+          {visiveis.map(n => {
             const lida = lidas.includes(n.id);
             return <li key={n.id} className={`border rounded-lg p-3 space-y-2 ${n.tipo === "critica" ? "border-destructive/30" : "border-border"}`}>
               <div className="flex items-start gap-2">
@@ -108,12 +140,13 @@ export function CentralNotificacoes({
               </div>
               <div className="flex flex-wrap gap-3 justify-end">
                 {n.geladeiraId && geladeiras.some(g => g.id === n.geladeiraId) && <button type="button" className="text-sm font-medium text-primary min-h-10" onClick={() => onVerDetalhes(n.geladeiraId!)}>Ver equipamento</button>}
-                {!lida && <button type="button" className="text-sm font-medium text-primary min-h-10" onClick={() => marcarLidas([n.id])}>Marcar como lida</button>}
+                {lida ? <button type="button" className="text-sm font-medium text-destructive min-h-10 flex items-center gap-1" aria-label={`Apagar: ${n.titulo}`} onClick={() => apagarLidas([n.id])}><Trash2 className="w-4 h-4" /> Apagar</button>
+                  : <button type="button" className="text-sm font-medium text-primary min-h-10" onClick={() => marcarLidas([n.id])}>Marcar como lida</button>}
               </div>
             </li>;
           })}
         </ul>
-        <p className="text-xs text-muted-foreground">Atualização a cada 30 segundos com o painel aberto. Leitura registrada neste navegador; não confirma resolução da ocorrência.</p>
+        <p className="text-xs text-muted-foreground">Atualização a cada 30 segundos com o painel aberto. Leitura e exclusão registradas neste navegador; não alteram o histórico nem confirmam resolução.</p>
       </>}
     </section>
   );

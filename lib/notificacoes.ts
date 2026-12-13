@@ -100,3 +100,28 @@ export function gerarNotificacoes(
     Date.parse(b.dataHora) - Date.parse(a.dataHora),
   );
 }
+
+// Ocultação por ID preserva os registros e permite novos alertas do mesmo equipamento.
+export function separarNotificacoes(
+  notificacoes: NotificacaoInterna[],
+  lidas: readonly string[],
+  apagadas: readonly string[],
+) {
+  const idsLidas = new Set(lidas);
+  const idsApagadas = new Set(apagadas);
+  const visiveis = notificacoes.filter(n => !idsApagadas.has(n.id));
+  return {
+    visiveis,
+    naoLidas: visiveis.filter(n => !idsLidas.has(n.id)),
+    lidasVisiveis: visiveis.filter(n => idsLidas.has(n.id)),
+  };
+}
+
+export function apagarNotificacoesLidas(
+  ids: readonly string[],
+  lidas: readonly string[],
+  apagadas: readonly string[],
+): string[] {
+  const idsLidas = new Set(lidas);
+  return [...new Set([...apagadas, ...ids.filter(id => idsLidas.has(id))])];
+}

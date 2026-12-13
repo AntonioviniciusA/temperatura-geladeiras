@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gerarNotificacoes } from "../lib/notificacoes.ts";
+import { gerarNotificacoes, separarNotificacoes, apagarNotificacoesLidas } from "../lib/notificacoes.ts";
 
 const equipamento = { id: "g", codigo: "09", descricao: "Soul", local: "Frente", criadoEm: "2026-01-01T00:00:00Z", ordem: 1 };
 const registro = (id, temperatura, dataHora, geladeiraId = "g") => ({ id, temperatura, dataHora, geladeiraId });
@@ -49,4 +49,26 @@ test("desligadas não ficam pendentes e arquivadas não geram alertas", () => {
   assert.equal(resultado.length, 2);
   assert.match(resultado[0].titulo, /Equipamento desligado/);
   assert.match(resultado[1].mensagem, /0 de 0 equipamentos medidos.*0 pendentes.*1 desligado/);
+});
+
+test("apaga somente notificações lidas, inclusive em seleção mista", () => {
+  const notificacoes = gerarNotificacoes([equipamento], [antes, as8], agora("2026-12-13T12:00:00Z"));
+  const [critica, resumo] = notificacoes;
+  const apagadas = apagarNotificacoesLidas([critica.id, resumo.id], [resumo.id], []);
+  assert.deepEqual(apagadas, [resumo.id]);
+  const estado = separarNotificacoes(notificacoes, [resumo.id], apagadas);
+  assert.deepEqual(estado.visiveis, [critica]);
+  assert.deepEqual(estado.naoLidas, [critica]);
+  assert.equal(estado.lidasVisiveis.length, 0);
+});
+test("notificação apagada não reaparece na atualização, mas uma nova variação aparece", () => {
+  const a = gerarNotificacoes([equipamento], [antes, as8], agora("2026-12-13T12:00:00Z"));
+  const lidas = a.map(n => n.id);
+  const apagadas = apagarNotificacoesLidas(lidas, lidas, []);
+  const b = gerarNotificacoes([equipamento], [antes, as8], agora("2026-12-13T12:00:30Z"));
+  assert.equal(separarNotificacoes(b, lidas, apagadas).visiveis.length, 0);
+  const c = gerarNotificacoes([equipamento], [antes, as8, registro("d", -6, "2026-12-13T13:00:00Z")], agora("2026-12-13T13:00:30Z"));
+  const restantes = separarNotificacoes(c, lidas, apagadas);
+  assert.equal(restantes.naoLidas.length, 1);
+  assert.match(restantes.naoLidas[0].id, /variacao:b:d/);
 });
