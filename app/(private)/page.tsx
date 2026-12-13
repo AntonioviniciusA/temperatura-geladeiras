@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { GeladeiraCard } from "@/components/geladeira-card";
 import { GeladeiraForm } from "@/components/geladeira-form";
 import { MedicaoWizard } from "@/components/medicao-wizard";
+import { CentralNotificacoes } from "@/components/central-notificacoes";
 import { NotificationSettings } from "@/components/notification-settings";
 import { RegistrosLogsView } from "@/components/registros-logs-view";
 import { HistoricoView } from "@/components/historico-view";
@@ -271,6 +272,12 @@ export default function Home() {
             {!isLoadError && <button onClick={() => setError(null)}>✕</button>}
           </div>
         )}
+
+        <CentralNotificacoes
+          geladeiras={geladeiras}
+          registros={registros}
+          onVerDetalhes={handleVerDetalhesGeladeira}
+        />
 
         {/* Botões de Ações */}
         <section>
