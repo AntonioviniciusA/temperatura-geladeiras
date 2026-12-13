@@ -24,8 +24,3 @@ export function estadoAgenda(agora: Date, horario: string, ultimoDia: string | n
   const hora = `${partes.hour}:${partes.minute}`;
   return { dia, enviar: horarioValido(horario) && hora >= horario && ultimoDia !== dia };
 }
-
-export type EstadoTeste = "pendente" | "enviado" | "confirmado";
-export function estadoTeste(valor: string | null): EstadoTeste {
-  return valor === "enviado" || valor === "confirmado" ? valor : "pendente";
-}

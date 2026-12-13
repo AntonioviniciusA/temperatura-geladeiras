@@ -1,12 +1,11 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { HORARIO_PADRAO, horarioInicial, horarioValido, estadoAgenda, estadoTeste, type EstadoTeste } from "@/lib/agenda-notificacoes";
+import { HORARIO_PADRAO, horarioInicial, horarioValido, estadoAgenda } from "@/lib/agenda-notificacoes";
 
 const NOTIFICATION_TIME_KEY = "bpv:notification_time:v2";
 const OLD_TIME_KEY = "notification_time";
 const LAST_NOTIFICATION_KEY = "bpv:daily_notification:v2";
-const TEST_KEY = "bpv:notification_test:2026-12-v1";
 const memory = new Map<string, string>();
 
 function ler(chave: string) {
@@ -50,10 +49,7 @@ export function useNotifications() {
   const [notificationTime, setNotificationTime] = useState(HORARIO_PADRAO);
   const [isSupported, setIsSupported] = useState(false);
   const [ready, setReady] = useState(false);
-  const [testStatus, setTestStatus] = useState<EstadoTeste>("pendente");
-  const [testBusy, setTestBusy] = useState(false);
-  const [testError, setTestError] = useState<string | null>(null);
-  const busy = useRef(false);
+  const [permissionError, setPermissionError] = useState<string | null>(null);
   const rodandoDiario = useRef(false);
 
   useEffect(() => {
@@ -61,22 +57,16 @@ export function useNotifications() {
       const supported = typeof Notification !== "undefined" && window.isSecureContext;
       setIsSupported(supported);
       setPermission(supported ? Notification.permission : "default");
-      setTestStatus(estadoTeste(ler(TEST_KEY)));
       setNotificationTime(horarioInicial(ler(NOTIFICATION_TIME_KEY), ler(OLD_TIME_KEY)));
       setReady(true);
     }
     sincronizar();
     if ("serviceWorker" in navigator) {
       void navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
-      const focar = (e: MessageEvent) => {
-        if (e.data?.type === "bpv-notification-test") document.getElementById("configuracao-notificacoes")?.scrollIntoView({ block: "center" });
-      };
-      navigator.serviceWorker.addEventListener("message", focar);
       window.addEventListener("focus", sincronizar);
       window.addEventListener("storage", sincronizar);
       document.addEventListener("visibilitychange", sincronizar);
       return () => {
-        navigator.serviceWorker.removeEventListener("message", focar);
         window.removeEventListener("focus", sincronizar);
         window.removeEventListener("storage", sincronizar);
         document.removeEventListener("visibilitychange", sincronizar);
@@ -92,12 +82,13 @@ export function useNotifications() {
 
   const requestPermission = useCallback(async () => {
     if (!isSupported) return false;
+    setPermissionError(null);
     try {
       const result = await Notification.requestPermission();
       setPermission(result);
       return result === "granted";
     } catch {
-      setTestError("Não foi possível obter permissão. Confira as configurações do dispositivo.");
+      setPermissionError("Não foi possível obter permissão. Confira as configurações do dispositivo.");
       return false;
     }
   }, [isSupported]);
@@ -107,43 +98,6 @@ export function useNotifications() {
     salvar(NOTIFICATION_TIME_KEY, time);
     setNotificationTime(time);
   }, []);
-
-  const sendTest = useCallback(async (manual = false) => {
-    if (busy.current || permission !== "granted") return;
-    busy.current = true;
-    setTestBusy(true);
-    setTestError(null);
-    try {
-      await executarUmaVez(TEST_KEY, async () => {
-        const estado = estadoTeste(ler(TEST_KEY));
-        if (!manual && estado !== "pendente") { setTestStatus(estado); return; }
-        // O estado só muda se a API do dispositivo aceitar a notificação.
-        await mostrarNotificacao("BPV · Teste de notificação", {
-          body: "Se você recebeu esta mensagem, abra o painel e confirme o recebimento.",
-          icon: "/pwa-icon-192.png", tag: TEST_KEY,
-          data: { kind: "test" },
-        });
-        salvar(TEST_KEY, "enviado");
-        setTestStatus("enviado");
-      });
-    } catch {
-      setTestError("Não foi possível apresentar o teste. Confira as permissões e tente novamente.");
-    } finally {
-      busy.current = false;
-      setTestBusy(false);
-    }
-  }, [permission]);
-
-  const confirmTest = useCallback(() => {
-    if (estadoTeste(ler(TEST_KEY)) !== "enviado") return;
-    salvar(TEST_KEY, "confirmado");
-    setTestStatus("confirmado");
-    setTestError(null);
-  }, []);
-
-  useEffect(() => {
-    if (ready && permission === "granted") void sendTest();
-  }, [ready, permission, sendTest]);
 
   useEffect(() => {
     if (!ready || permission !== "granted") return;
@@ -171,5 +125,5 @@ export function useNotifications() {
   }, [ready, permission, notificationTime]);
 
   return { permission, notificationTime, isSupported, requestPermission, updateNotificationTime,
-    testStatus, testBusy, testError, sendTest, confirmTest };
+    permissionError };
 }

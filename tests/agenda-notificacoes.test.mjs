@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { estadoAgenda, horarioInicial, horarioValido, estadoTeste } from "../lib/agenda-notificacoes.ts";
+import { estadoAgenda, horarioInicial, horarioValido } from "../lib/agenda-notificacoes.ts";
 
 test("padrão às 9h e migração do antigo horário padrão", () => {
   assert.equal(horarioInicial(null, null), "09:00");
@@ -18,12 +18,6 @@ test("só vence às 9h de Brasília, independentemente da zona do navegador", ()
 test("não repete no mesmo dia e reconhece a virada em Brasília", () => {
   assert.equal(estadoAgenda(new Date("2026-12-14T01:00:00Z"), "09:00", "2026-12-13").enviar, false);
   assert.equal(estadoAgenda(new Date("2026-12-14T12:00:00Z"), "09:00", "2026-12-13").enviar, true);
-});
-test("teste pendente, apresentado e confirmado são estados distintos", () => {
-  assert.equal(estadoTeste(null), "pendente");
-  assert.equal(estadoTeste("enviado"), "enviado");
-  assert.equal(estadoTeste("confirmado"), "confirmado");
-  assert.equal(estadoTeste("inválido"), "pendente");
 });
 
 function worker(paineis) {
@@ -42,17 +36,15 @@ function worker(paineis) {
   }
   return { clicar, abertos };
 }
-test("ao clicar no teste, abre o painel de confirmação se não houver aba", async () => {
+test("ao clicar no lembrete, abre o painel se não houver aba", async () => {
   const w = worker([]);
-  await w.clicar("test");
-  assert.deepEqual(w.abertos, ["/#configuracao-notificacoes"]);
+  await w.clicar("daily");
+  assert.deepEqual(w.abertos, ["/"]);
 });
-test("ao clicar no teste, foca painel aberto e sinaliza confirmação", async () => {
+test("ao clicar no lembrete, foca o painel aberto", async () => {
   let focado = false;
-  let mensagem;
-  const w = worker([{ url: "https://example.com/", focus: async () => focado = true, postMessage: msg => mensagem = msg.type }]);
-  await w.clicar("test");
+  const w = worker([{ url: "https://example.com/", focus: async () => focado = true }]);
+  await w.clicar("daily");
   assert.equal(focado, true);
-  assert.equal(mensagem, "bpv-notification-test");
   assert.deepEqual(w.abertos, []);
 });
