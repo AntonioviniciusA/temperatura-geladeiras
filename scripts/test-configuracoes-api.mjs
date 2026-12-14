@@ -29,6 +29,22 @@ try {
   await status("/api/configuracoes",undefined,"auth_session=authenticated",401);
   await status("/api/registros",undefined,null,401);
   const a=await login("acesso-teste-original"),b=await login("acesso-teste-original");
+  // Duas sessões representam dispositivos independentes.
+  const notificacoes=(body,cookie=a,code=200)=>status("/api/notificacoes",body,cookie,code);
+  await notificacoes(undefined,null,401);
+  await notificacoes({lidas:[],apagadas:["alerta:a"]},null,401);
+  assert.deepEqual((await notificacoes(undefined)).j,{lidas:[],apagadas:[]});
+  await notificacoes({lidas:["alerta:a","alerta:b"],apagadas:[]});
+  assert.ok((await notificacoes(undefined,b)).j.lidas.includes("alerta:a"));
+  await notificacoes({lidas:[],apagadas:["alerta:a"]},b);
+  // Uma aba antiga envia novamente o estado lido; não pode ressuscitar a notificação.
+  await notificacoes({lidas:["alerta:a"],apagadas:[]});
+  const persistido=(await notificacoes(undefined)).j;
+  assert.deepEqual(persistido,{lidas:["alerta:b"],apagadas:["alerta:a"]});
+  await notificacoes({lidas:[],apagadas:["alerta:a"]});
+  await notificacoes({lidas:[null],apagadas:[]},a,400);
+  await notificacoes({lidas:[],apagadas:Array(501).fill("x")},a,400);
+  assert.deepEqual((await notificacoes(undefined,b)).j,persistido);
   const config=async(body,cookie=a,code=200)=>status("/api/configuracoes",body,cookie,code);
   const initial=(await config(undefined)).j;
   assert.deepEqual([initial.mestreConfigurada,initial.historicoDias,initial.logsDias],[false,null,30]);
