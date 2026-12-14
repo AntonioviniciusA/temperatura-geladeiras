@@ -231,8 +231,8 @@ export function useGeladeiras() {
     [carregarDados],
   );
 
-  const preencherEstimativas = useCallback(async (pedidos: PedidoEstimativa[], senha: string): Promise<ResultadoEstimativas> => {
-    const total = { preenchidos: 0, ignorados: 0 };
+  const preencherEstimativas = useCallback(async (pedidos: PedidoEstimativa[], senha: string, regularizarAgosto=false, onProgresso?: (quantidade:number,total:number)=>void): Promise<ResultadoEstimativas & {excluidos?:number}> => {
+    const total:ResultadoEstimativas & {excluidos?:number} = { preenchidos: 0, ignorados: 0 };
     try {
       for (let i = 0; i < pedidos.length; i += LIMITE_LOTE) {
         const res = await fetch("/api/registros/estimativas", {
@@ -243,6 +243,13 @@ export function useGeladeiras() {
         if (!res.ok) throw new Error(data.error || `Falha no lote (HTTP ${res.status}).`);
         total.preenchidos += data.preenchidos;
         total.ignorados += data.ignorados;
+        onProgresso?.(Math.min(i+LIMITE_LOTE,pedidos.length),pedidos.length);
+      }
+      if(regularizarAgosto){
+        const res=await fetch("/api/configuracoes",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"historicoAgosto",senhaAnterior:senha,confirmar:true})});
+        const data=await res.json().catch(()=>({}));
+        if(!res.ok)throw new Error(data.error || "Não foi possível ajustar o início do histórico.");
+        total.excluidos=data.excluidos;
       }
       return total;
     } catch (e) {

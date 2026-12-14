@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { sessaoValida } from "@/lib/auth-sistema";
 import { lerConfiguracoes, permitirTentativa, limparTentativas } from "@/lib/configuracoes";
 import { conferirSenha } from "@/lib/seguranca-senhas";
-import { corteRetencao } from "@/lib/retencao";
+import { corteHistorico } from "@/lib/retencao";
 import { randomUUID } from "node:crypto";
 import { getDb, getDbClient, ensureEquipmentStatus } from "@/lib/db";
 import { geladeiras, registrosTemperatura } from "@/lib/schema";
@@ -32,28 +32,34 @@ export async function POST(req: Request) {
       db.select().from(geladeiras),
       db.select().from(registrosTemperatura),
     ]);
-    const corte = corteRetencao(config.historicoDias);
+    const corte = corteHistorico(config);
     const estimativas = calcularEstimativas((pedidos as PedidoEstimativa[]).filter(p => !corte || p.dia + "T15:00:00.000Z" >= corte), equipamentos, registros);
     const client = getDbClient();
     let preenchidos = 0;
     if (estimativas.length) {
       const agora = new Date().toISOString();
-      const statements = estimativas.flatMap(e => {
-        const id = randomUUID();
-        const [inicio, fim] = limitesDia(e.dia);
-        return [
-          {
-            sql: "INSERT INTO registros_temperatura (id, geladeiraId, temperatura, dataHora, origem) SELECT ?, ?, ?, ?, 'estimativa' WHERE EXISTS (SELECT 1 FROM geladeiras WHERE id = ? AND estado = 'ligada') AND NOT EXISTS (SELECT 1 FROM registros_temperatura WHERE geladeiraId = ? AND dataHora >= ? AND dataHora < ?)",
-            args: [id, e.geladeiraId, e.temperatura, e.dia + "T15:00:00.000Z", e.geladeiraId, e.geladeiraId, inicio, fim],
-          },
-          {
-            sql: "INSERT INTO logs (id, acao, detalhes, dataHora) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM registros_temperatura WHERE id = ?)",
-            args: [randomUUID(), "Preencher Estimativa", `Estimativa autorizada pela senha mestre (não é medição real): ${e.geladeiraId}, ${e.dia}, ${e.temperatura}°C`, agora, id],
-          },
-        ];
+      const candidatos=estimativas.map(e=>{
+        const [inicio,fim]=limitesDia(e.dia);
+        return [randomUUID(),e.geladeiraId,e.temperatura,e.dia+"T15:00:00.000Z",inicio,fim] as const;
       });
-      const resultados = await client.batch(statements, "write");
-      preenchidos = resultados.filter((_, i) => i % 2 === 0).reduce((n, r) => n + r.rowsAffected, 0);
+      const placeholders=candidatos.map(()=>"(?,?,?,?,?,?)").join(",");
+      const ids=candidatos.map(c=>c[0]);
+      // Duas instruções SQL por lote, em vez de duas por registro. A inserção e
+      // a auditoria são atômicas; a verificação de existência impede duplicatas.
+      const resultados=await client.batch([
+        {sql:`WITH candidatos(id,gid,temp,dataHora,inicio,fim) AS (VALUES ${placeholders})
+          INSERT INTO registros_temperatura (id,geladeiraId,temperatura,dataHora,origem)
+          SELECT c.id,c.gid,c.temp,c.dataHora,'estimativa' FROM candidatos c
+          JOIN geladeiras g ON g.id=c.gid AND g.estado='ligada'
+          WHERE EXISTS (SELECT 1 FROM configuracoes_sistema WHERE id=1 AND senhaMestreHash=? AND versaoSessao=? AND historicoInicio IS ? AND historicoDias IS ?)
+          AND NOT EXISTS(SELECT 1 FROM registros_temperatura r WHERE r.geladeiraId=c.gid AND r.dataHora>=c.inicio AND r.dataHora<c.fim)`,
+          args:[...candidatos.flat(),mestre,config.versaoSessao,config.historicoInicio,config.historicoDias]},
+        {sql:`INSERT INTO logs (id,acao,detalhes,dataHora)
+          SELECT lower(hex(randomblob(16))), 'Preencher Estimativa',
+          'Estimativa autorizada pela senha mestre (não é medição real): ' || geladeiraId || ', ' || substr(dataHora,1,10) || ', ' || temperatura || '°C', ?
+          FROM registros_temperatura WHERE id IN (${ids.map(()=>"?").join(",")})`,args:[agora,...ids]},
+      ],"write");
+      preenchidos=resultados[0].rowsAffected;
     }
     return NextResponse.json({ preenchidos, ignorados: pedidos.length - preenchidos });
   } catch (error) {

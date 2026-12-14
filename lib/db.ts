@@ -39,7 +39,8 @@ export async function ensureTables() {
         criadoEm TEXT NOT NULL,
         ordem INTEGER DEFAULT 0,
         estado TEXT NOT NULL DEFAULT 'ligada',
-        estadoDesde TEXT
+        estadoDesde TEXT,
+        primeiraMedicaoEm TEXT
       )
     `);
 
@@ -84,6 +85,7 @@ export function ensureEquipmentStatus(): Promise<void> {
       for (const [campo, ddl] of [
         ["estado", "ALTER TABLE geladeiras ADD COLUMN estado TEXT NOT NULL DEFAULT 'ligada'"],
         ["estadoDesde", "ALTER TABLE geladeiras ADD COLUMN estadoDesde TEXT"],
+        ["primeiraMedicaoEm", "ALTER TABLE geladeiras ADD COLUMN primeiraMedicaoEm TEXT"],
       ]) {
         const colunas = await client.execute("PRAGMA table_info(geladeiras)");
         if (colunas.rows.some(r => r.name === campo)) continue;
@@ -102,6 +104,15 @@ export function ensureEquipmentStatus(): Promise<void> {
         }
       }
       await client.execute("CREATE INDEX IF NOT EXISTS idx_registro_geladeira_data ON registros_temperatura(geladeiraId, dataHora)");
+      // O preenchimento legado de datas sem horário gravava meia-noite UTC.
+      // Reposiciona a data civil informada para meio-dia em Brasília, sem alterar o valor.
+      await client.execute("CREATE TABLE IF NOT EXISTS migracoes_sistema (id TEXT PRIMARY KEY)");
+      await client.batch([
+        "UPDATE registros_temperatura SET dataHora=substr(dataHora,1,10)||'T15:00:00.000Z' WHERE substr(dataHora,11) IN ('T00:00:00.000Z','T00:00:00Z') AND NOT EXISTS (SELECT 1 FROM migracoes_sistema WHERE id='datas-legadas-brasilia-v1')",
+        "INSERT OR IGNORE INTO migracoes_sistema (id) VALUES ('datas-legadas-brasilia-v1')"
+      ],"write");
+      await client.execute("UPDATE geladeiras SET primeiraMedicaoEm=(SELECT MIN(dataHora) FROM registros_temperatura r WHERE r.geladeiraId=geladeiras.id AND r.origem='medicao') WHERE primeiraMedicaoEm IS NULL");
+      await client.execute("CREATE TRIGGER IF NOT EXISTS registrar_primeira_medicao AFTER INSERT ON registros_temperatura WHEN NEW.origem='medicao' BEGIN UPDATE geladeiras SET primeiraMedicaoEm=NEW.dataHora WHERE id=NEW.geladeiraId AND (primeiraMedicaoEm IS NULL OR NEW.dataHora<primeiraMedicaoEm); END");
     } finally { client.close(); }
   })().catch(error => { estadoMigration = undefined; throw error; });
   return estadoMigration;

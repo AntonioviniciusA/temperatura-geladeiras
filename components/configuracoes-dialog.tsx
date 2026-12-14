@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
 
-type Config = { mestreConfigurada:boolean; historicoDias:number|null; logsDias:number|null; historicoDesde:string|null };
+type Config = { mestreConfigurada:boolean; historicoDias:number|null; logsDias:number|null; historicoDesde:string|null; historicoInicio?:string|null };
 type Acao = "cadastrarMestre"|"alterarMestre"|"alterarAcesso"|"retencao";
 async function requisitar(body?:unknown) {
   const res=await fetch("/api/configuracoes",body ? {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)} : {cache:"no-store"});
@@ -104,6 +104,7 @@ export function ConfiguracoesDialog({open,onClose,onAtualizar}:{open:boolean;onC
         </section>}
         {secao==="retencao"&&<form onSubmit={salvarRetencao} className="space-y-4">
           <h3 className="font-semibold">Retenção de dados</h3>
+          {config.historicoInicio&&<p className="text-sm text-muted-foreground">Início fixo do histórico: {new Date(config.historicoInicio).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"})}. O prazo em dias pode restringir ainda mais esse período.</p>}
           <Periodo id="historico-dias" label="Histórico de temperaturas" valor={historico} setValor={v=>{setHistorico(v);setConfirmar(false);}} disabled={ocupado}/>
           <Periodo id="logs-dias" label="Logs de atividades" valor={logs} setValor={v=>{setLogs(v);setConfirmar(false);}} disabled={ocupado}/>
           <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm"><AlertTriangle className="size-5 shrink-0 text-destructive"/><span>Dados mais antigos que o prazo escolhido serão excluídos definitivamente na limpeza automática. Exporte o histórico antes de reduzir o prazo.</span></div>

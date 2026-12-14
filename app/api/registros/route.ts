@@ -1,6 +1,6 @@
 import { aplicarRetencao } from "@/lib/limpeza-retencao";
 import { lerConfiguracoes } from "@/lib/configuracoes";
-import { corteRetencao } from "@/lib/retencao";
+import { corteHistorico } from "@/lib/retencao";
 import { sessaoValida } from "@/lib/auth-sistema";
 import { NextResponse } from "next/server";
 import { getDb, ensureEquipmentStatus } from "@/lib/db";
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
       ? new Date(typeof providedDataHora === "string" && dataValida(providedDataHora) ? providedDataHora + "T15:00:00Z" : providedDataHora).toISOString()
       : new Date().toISOString();
 
-    const corte = corteRetencao((await lerConfiguracoes()).historicoDias);
+    const corte = corteHistorico(await lerConfiguracoes());
     if(corte && dataHora<corte) return NextResponse.json({error:"Data fora do período de retenção."},{status:409});
     await db.insert(registrosTemperatura).values({
       id,

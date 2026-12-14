@@ -61,6 +61,19 @@ try {
   await status("/api/logs",undefined,c,200);
   assert.equal((await db.execute("SELECT id FROM logs WHERE id='antigo'")).rows.length,0);
   assert.equal((await db.execute("SELECT id FROM logs WHERE id='recente'")).rows.length,1);
+  const before="2026-07-31T15:00:00.000Z", august="2026-08-02T15:00:00.000Z";
+  await db.execute({sql:"INSERT INTO geladeiras (id,codigo,descricao,local,criadoEm) VALUES ('h','02','Teste 2','Teste',?)",args:[before]});
+  await db.batch([
+    {sql:"INSERT INTO registros_temperatura (id,geladeiraId,temperatura,dataHora) VALUES ('h-jul','h',-20,?),('h-aug','h',-10,?)",args:[before,august]},
+  ],"write");
+  await status("/api/registros/estimativas",{senha:"mestre-teste-456",pedidos:[{geladeiraId:"h",dia:"2026-08-01"},{geladeiraId:"h",dia:"2026-08-05"}]},c,200).then(x=>assert.equal(x.j.preenchidos,2));
+  await status("/api/registros/estimativas",{senha:"mestre-teste-456",pedidos:[{geladeiraId:"h",dia:"2026-08-01"}]},c,200).then(x=>assert.equal(x.j.preenchidos,0));
+  await config({acao:"historicoAgosto",senhaAnterior:"mestre-teste-456",confirmar:false},c,400);
+  await config({acao:"historicoAgosto",senhaAnterior:"mestre-teste-456",confirmar:true},c);
+  assert.equal((await db.execute("SELECT id FROM registros_temperatura WHERE id='h-jul'")).rows.length,0);
+  assert.equal((await db.execute("SELECT id FROM registros_temperatura WHERE id='h-aug'")).rows.length,1);
+  assert.equal((await db.execute("SELECT primeiraMedicaoEm FROM geladeiras WHERE id='h'")).rows[0].primeiraMedicaoEm,before);
+  assert.equal((await config(undefined,c)).j.historicoInicio,"2026-08-01T03:00:00.000Z");
   const raw=(await db.execute("SELECT senhaAcessoHash,senhaMestreHash FROM configuracoes_sistema")).rows[0];
   assert.ok(raw.senhaAcessoHash.startsWith("scrypt:")&&raw.senhaMestreHash.startsWith("scrypt:"));
   assert.ok(!JSON.stringify((await config(undefined,c)).j).includes("Hash"));

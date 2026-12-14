@@ -35,7 +35,7 @@ import {
   subDays,
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { diaBrasilia, indexarRegistros, mediaVizinha, type PedidoEstimativa, type ResultadoEstimativas } from "@/lib/estimativas";
+import { diaBrasilia, indexarRegistros, indexarDiasReais, inicioRegistro, listarFaltantes, INICIO_HISTORICO_AGOSTO, mediaVizinha, type PedidoEstimativa, type ResultadoEstimativas } from "@/lib/estimativas";
 import { useToast } from "@/components/ui/use-toast";
 
 interface FaltantesViewProps {
@@ -43,7 +43,7 @@ interface FaltantesViewProps {
   registros: RegistroTemperatura[];
   onClose: () => void;
   historicoDesde?: string | null;
-  onPreencherEstimativas: (pedidos: PedidoEstimativa[], senha: string) => Promise<ResultadoEstimativas>;
+  onPreencherEstimativas: (pedidos: PedidoEstimativa[], senha: string, regularizarAgosto?: boolean, onProgresso?: (quantidade: number, total: number) => void) => Promise<ResultadoEstimativas & {excluidos?:number}>;
   onRegistrar: (
     geladeiraId: string,
     temp: number,
@@ -74,10 +74,15 @@ export function FaltantesView({
   const [editValor, setEditValor] = useState<string>("");
   const [savingId, setSavingId] = useState<string | null>(null);
   const [pedidosMedia, setPedidosMedia] = useState<PedidoEstimativa[] | null>(null);
+  const [regularizarAgosto,setRegularizarAgosto]=useState(false);
+  const [confirmarExclusao,setConfirmarExclusao]=useState(false);
+  const [progresso,setProgresso]=useState({quantidade:0,total:0});
   const [senhaMestre, setSenhaMestre] = useState("");
   const [preenchendo, setPreenchendo] = useState(false);
   const [erroMedia, setErroMedia] = useState("");
   const indice = useMemo(() => indexarRegistros(registros), [registros]);
+  const diasReais=useMemo(()=>indexarDiasReais(indice),[indice]);
+  const pedidosPeriodo=useMemo(()=>listarFaltantes(geladeiras,registros,INICIO_HISTORICO_AGOSTO),[geladeiras,registros]);
   const { toast } = useToast();
 
   const anosDisponiveis = useMemo(() => {
@@ -93,7 +98,7 @@ export function FaltantesView({
     const dados = indice.get(gid + ":" + format(data, "yyyy-MM-dd"));
     return dados ? dados.soma / dados.total : null;
   };
-  const getSugestaoMedia = (gid: string, data: Date) => mediaVizinha(indice, gid, format(data, "yyyy-MM-dd"));
+  const getSugestaoMedia = (gid: string, data: Date) => mediaVizinha(indice, gid, format(data, "yyyy-MM-dd"),diasReais);
 
   const dadosMes = useMemo(() => {
     if (geladeiras.length === 0) return [];
@@ -118,7 +123,7 @@ export function FaltantesView({
     for (const d of diasDoMes) {
       if (d > ontem) break;
       if (historicoDesde && format(d, "yyyy-MM-dd") + "T15:00:00.000Z" < historicoDesde) continue;
-      const porGeladeira = geladeirasFiltradas.filter(g => format(d, "yyyy-MM-dd") >= diaBrasilia(g.criadoEm)).map((g) => ({
+      const porGeladeira = geladeirasFiltradas.filter(g => { const inicio=inicioRegistro(g,diasReais);return inicio!==null && format(d,"yyyy-MM-dd")>=inicio; }).map((g) => ({
         geladeira: g,
         temperatura: getTemperaturaDia(g.id, d),
         sugestao: getSugestaoMedia(g.id, d),
@@ -221,14 +226,17 @@ export function FaltantesView({
     }
   };
 
-  const solicitarMedia = (pedidos: PedidoEstimativa[]) => {
+  const solicitarMedia = (pedidos: PedidoEstimativa[], regularizar=false) => {
     if (preenchendo || savingId) return;
-    if (!pedidos.length) {
-      toast({ title: "Sem estimativas disponíveis", description: "É necessária uma medição real em pelo menos um dos dias vizinhos." });
+    if (!pedidos.length && !regularizar) {
+      toast({ title: "Sem estimativas disponíveis", description: "É necessária pelo menos uma medição real no histórico do equipamento." });
       return;
     }
     setErroMedia("");
     setSenhaMestre("");
+    setRegularizarAgosto(regularizar);
+    setConfirmarExclusao(false);
+    setProgresso({quantidade:0,total:pedidos.length});
     setPedidosMedia(pedidos);
   };
   const pedidosDia = (dia: typeof diasComFaltantes[0]) => dia.porGeladeira
@@ -243,12 +251,12 @@ export function FaltantesView({
     setErroMedia("");
   };
   const confirmarMedia = async () => {
-    if (!pedidosMedia || !senhaMestre || preenchendo) return;
+    if (!pedidosMedia || !senhaMestre || preenchendo || (regularizarAgosto && !confirmarExclusao)) return;
     setPreenchendo(true);
     setErroMedia("");
     try {
-      const resultado = await onPreencherEstimativas(pedidosMedia, senhaMestre);
-      toast({ title: "Estimativas salvas", description: `${resultado.preenchidos} preenchidas; ${resultado.ignorados} ignoradas (já existentes ou sem dados válidos).` });
+      const resultado = await onPreencherEstimativas(pedidosMedia, senhaMestre,regularizarAgosto,(quantidade,total)=>setProgresso({quantidade,total}));
+      toast({ title: "Estimativas salvas", description: `${resultado.preenchidos} preenchidas; ${resultado.ignorados} ignoradas (já existentes ou sem dados válidos).${resultado.excluidos!==undefined?` ${resultado.excluidos} registros anteriores a agosto excluídos.`:""}` });
       setPedidosMedia(null);
       cancelarEdicao();
     } catch (err) {
@@ -326,12 +334,17 @@ export function FaltantesView({
               </Button>
               {totalRegistrosFaltantes > 0 && (
                 <Button disabled={preenchendo || !!savingId} onClick={preencherTodosComMedia} className="flex items-center gap-1">
-                  <Sparkles className="w-4 h-4" /> Preencher todos
+                  <Sparkles className="w-4 h-4" /> Preencher mês
                 </Button>
               )}
             </div>
           </div>
 
+          <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 space-y-2">
+            <p className="text-sm font-semibold">Regularizar histórico desde 01/08/2026</p>
+            <p className="text-xs text-muted-foreground">{pedidosPeriodo.length} faltantes de todas as geladeiras ligadas, desde o primeiro registro de cada uma. Somente dias encerrados. Registros anteriores a agosto serão excluídos após o preenchimento.</p>
+            <Button type="button" disabled={preenchendo||!!savingId} onClick={()=>solicitarMedia(pedidosPeriodo,true)} className="w-full min-h-11 gap-2"><Sparkles className="size-4"/>Preencher período e manter desde agosto</Button>
+          </div>
           {dadosMes.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               Nenhuma geladeira selecionada
@@ -426,7 +439,7 @@ export function FaltantesView({
                                           variant="secondary"
                                           disabled={isSaving}
                                           onClick={() => salvarEdicao(p.geladeira.id, dia.dataISO, true)}
-                                          title="Usar média dos vizinhos"
+                                          title="Usar média das medições mais próximas"
                                         >
                                           <Sparkles className="w-3 h-3" />
                                         </Button>
@@ -489,15 +502,16 @@ export function FaltantesView({
         <div className="absolute inset-0 bg-black/60 flex items-center justify-center p-4 z-[60]">
           <form className="bg-card border rounded-xl p-5 w-full max-w-sm space-y-4" role="dialog" aria-modal="true" aria-label="Autorizar estimativas" onSubmit={e => { e.preventDefault(); void confirmarMedia(); }}>
             <h2 className="text-lg font-semibold">Autorizar preenchimento pela média</h2>
-            <p className="text-sm text-muted-foreground">{pedidosMedia.length} registro(s) serão estimados com base em medições reais dos dias vizinhos. Não substituem medições reais.</p>
+            <p className="text-sm text-muted-foreground">{pedidosMedia.length} registro(s) serão estimados com base em medições reais mais próximas. Não substituem medições reais.</p>
+            {regularizarAgosto&&<label className="flex gap-2 text-sm text-destructive items-start"><input type="checkbox" checked={confirmarExclusao} onChange={e=>setConfirmarExclusao(e.target.checked)} disabled={preenchendo} className="size-4 mt-1 shrink-0"/> Confirmo a exclusão definitiva de todos os registros anteriores a 01/08/2026. Exporte o histórico antes de continuar, se necessário.</label>}
             <label className="block text-sm font-medium">Senha mestre
               <input type="password" autoFocus autoComplete="off" value={senhaMestre} onChange={e => setSenhaMestre(e.target.value)} required disabled={preenchendo} className="block w-full mt-2 h-12 rounded-md border bg-background px-3 text-base" />
             </label>
             {erroMedia && <p role="alert" className="text-sm text-destructive">{erroMedia}</p>}
-            {preenchendo && <p role="status" className="text-sm">Salvando em lotes. Aguarde…</p>}
+            {preenchendo && <p role="status" className="text-sm">Processando {progresso.quantidade} de {progresso.total} registros…</p>}
             <div className="grid grid-cols-2 gap-2">
               <Button type="button" variant="outline" disabled={preenchendo} onClick={cancelarMedia}>Cancelar</Button>
-              <Button type="submit" disabled={preenchendo || !senhaMestre}>{preenchendo ? "Salvando…" : "Confirmar"}</Button>
+              <Button type="submit" disabled={preenchendo || !senhaMestre || (regularizarAgosto&&!confirmarExclusao)}>{preenchendo ? "Salvando…" : "Confirmar"}</Button>
             </div>
           </form>
         </div>
