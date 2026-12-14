@@ -51,6 +51,9 @@ interface FaltantesViewProps {
   ) => Promise<void>;
 }
 
+// Ative novamente quando for necessário regularizar o histórico completo desde agosto.
+const EXIBIR_REGULARIZACAO_AGOSTO = false;
+
 const MESES = [
   "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
   "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
@@ -82,7 +85,7 @@ export function FaltantesView({
   const [erroMedia, setErroMedia] = useState("");
   const indice = useMemo(() => indexarRegistros(registros), [registros]);
   const diasReais=useMemo(()=>indexarDiasReais(indice),[indice]);
-  const pedidosPeriodo=useMemo(()=>listarFaltantes(geladeiras,registros,INICIO_HISTORICO_AGOSTO),[geladeiras,registros]);
+  const pedidosPeriodo=useMemo(()=>EXIBIR_REGULARIZACAO_AGOSTO ? listarFaltantes(geladeiras,registros,INICIO_HISTORICO_AGOSTO) : [],[geladeiras,registros]);
   const { toast } = useToast();
 
   const anosDisponiveis = useMemo(() => {
@@ -340,11 +343,13 @@ export function FaltantesView({
             </div>
           </div>
 
-          <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 space-y-2">
-            <p className="text-sm font-semibold">Regularizar histórico desde 01/08/2026</p>
-            <p className="text-xs text-muted-foreground">{pedidosPeriodo.length} faltantes de todas as geladeiras ligadas, desde o primeiro registro de cada uma. Somente dias encerrados. Registros anteriores a agosto serão excluídos após o preenchimento.</p>
-            <Button type="button" disabled={preenchendo||!!savingId} onClick={()=>solicitarMedia(pedidosPeriodo,true)} className="w-full min-h-11 gap-2"><Sparkles className="size-4"/>Preencher período e manter desde agosto</Button>
-          </div>
+          {EXIBIR_REGULARIZACAO_AGOSTO && (
+            <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 space-y-2">
+              <p className="text-sm font-semibold">Regularizar histórico desde 01/08/2026</p>
+              <p className="text-xs text-muted-foreground">{pedidosPeriodo.length} faltantes de todas as geladeiras ligadas, desde o primeiro registro de cada uma. Somente dias encerrados. Registros anteriores a agosto serão excluídos após o preenchimento.</p>
+              <Button type="button" disabled={preenchendo||!!savingId} onClick={()=>solicitarMedia(pedidosPeriodo,true)} className="w-full min-h-11 gap-2"><Sparkles className="size-4"/>Preencher período e manter desde agosto</Button>
+            </div>
+          )}
           {dadosMes.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               Nenhuma geladeira selecionada
