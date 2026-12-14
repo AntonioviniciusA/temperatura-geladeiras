@@ -37,3 +37,23 @@ export const registrosRelations = relations(registrosTemperatura, ({ one }) => (
     references: [geladeiras.id],
   }),
 }));
+
+export const configuracoesSistema = sqliteTable('configuracoes_sistema', {
+  id: integer('id').primaryKey(),
+  senhaAcessoHash: text('senhaAcessoHash').notNull(),
+  senhaMestreHash: text('senhaMestreHash'),
+  versaoSessao: integer('versaoSessao').notNull().default(1),
+  historicoDias: integer('historicoDias'),
+  logsDias: integer('logsDias').default(30),
+  ultimaLimpeza: text('ultimaLimpeza'),
+});
+export const sessoesSistema = sqliteTable('sessoes_sistema', {
+  tokenHash: text('tokenHash').primaryKey(),
+  versao: integer('versao').notNull(),
+  expiraEm: text('expiraEm').notNull(),
+});
+export const tentativasSistema = sqliteTable('tentativas_sistema', {
+  escopo: text('escopo').primaryKey(),
+  quantidade: integer('quantidade').notNull(),
+  inicio: integer('inicio').notNull(),
+});

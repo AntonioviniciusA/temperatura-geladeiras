@@ -1,13 +1,6 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
-
+import { sessaoValida } from "@/lib/auth-sistema";
 export async function GET() {
-  const cookieStore = await cookies();
-  const session = cookieStore.get("auth_session");
-
-  if (session?.value === "authenticated") {
-    return NextResponse.json({ authenticated: true });
-  }
-
-  return NextResponse.json({ authenticated: false });
+  try { return NextResponse.json({authenticated:await sessaoValida()}); }
+  catch { return NextResponse.json({authenticated:false},{status:503}); }
 }

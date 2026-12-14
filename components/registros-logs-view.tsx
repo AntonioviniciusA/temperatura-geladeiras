@@ -38,7 +38,7 @@ export function RegistrosLogsView({ registros, logs, onUpdate, onDelete, onFillM
     // Determine dia de início: usa o dia do primeiro registro no BD
     const startDay = first ? first.getDate() : 1;
     const startDate = new Date(today.getFullYear(), today.getMonth(), startDay);
-    if (startDate > yesterday) return new Map<string, string[]>();
+    if (startDate > yesterday) return new Map<string, { name: string; days: string[] }>();
 
     // Lista de datas (YYYY-MM-DD) entre startDate e ontem
     const dates: string[] = [];

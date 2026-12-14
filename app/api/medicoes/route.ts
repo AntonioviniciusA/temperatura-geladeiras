@@ -1,3 +1,4 @@
+import { sessaoValida } from "@/lib/auth-sistema";
 import { NextResponse } from "next/server";
 import { getDb, ensureEquipmentStatus } from "@/lib/db";
 import { geladeiras, registrosTemperatura } from "@/lib/schema";
@@ -5,6 +6,7 @@ import { eq } from "drizzle-orm";
 
 export async function GET() {
   try {
+    if (!await sessaoValida()) return NextResponse.json({ error: "Acesso restrito" }, { status: 401 });
     await ensureEquipmentStatus();
     const db = getDb();
     const hoje = new Date().toISOString().split("T")[0];

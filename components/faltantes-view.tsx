@@ -42,6 +42,7 @@ interface FaltantesViewProps {
   geladeiras: Geladeira[];
   registros: RegistroTemperatura[];
   onClose: () => void;
+  historicoDesde?: string | null;
   onPreencherEstimativas: (pedidos: PedidoEstimativa[], senha: string) => Promise<ResultadoEstimativas>;
   onRegistrar: (
     geladeiraId: string,
@@ -61,6 +62,7 @@ export function FaltantesView({
   onClose,
   onRegistrar,
   onPreencherEstimativas,
+  historicoDesde,
 }: FaltantesViewProps) {
   const hoje = parseISO(diaBrasilia(new Date()));
   const ontem = subDays(hoje, 1);
@@ -115,6 +117,7 @@ export function FaltantesView({
     }> = [];
     for (const d of diasDoMes) {
       if (d > ontem) break;
+      if (historicoDesde && format(d, "yyyy-MM-dd") + "T15:00:00.000Z" < historicoDesde) continue;
       const porGeladeira = geladeirasFiltradas.filter(g => format(d, "yyyy-MM-dd") >= diaBrasilia(g.criadoEm)).map((g) => ({
         geladeira: g,
         temperatura: getTemperaturaDia(g.id, d),
@@ -131,7 +134,7 @@ export function FaltantesView({
       });
     }
     return resultado;
-  }, [geladeiras, registros, anoSelecionado, mesSelecionado, filtroGeladeira]);
+  }, [geladeiras, registros, anoSelecionado, mesSelecionado, filtroGeladeira, historicoDesde]);
 
   const totalRegistrosFaltantes = useMemo(() => {
     return dadosMes.reduce((acc, dia) => acc + dia.faltantesNoDia, 0);

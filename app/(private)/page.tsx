@@ -10,6 +10,7 @@ import { GeladeiraCard } from "@/components/geladeira-card";
 import { GeladeiraForm } from "@/components/geladeira-form";
 import { MedicaoWizard } from "@/components/medicao-wizard";
 import { CentralNotificacoes } from "@/components/central-notificacoes";
+import { ConfiguracoesDialog } from "@/components/configuracoes-dialog";
 import { NotificationSettings } from "@/components/notification-settings";
 import { RegistrosLogsView } from "@/components/registros-logs-view";
 import { HistoricoView } from "@/components/historico-view";
@@ -30,12 +31,14 @@ import {
   QrCode,
   AlertTriangle,
   RefreshCw,
+  Settings,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 
 export default function Home() {
+  const [showConfiguracoes, setShowConfiguracoes] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [showMedicao, setShowMedicao] = useState(false);
   const [showRegistros, setShowRegistros] = useState(false);
@@ -74,6 +77,7 @@ export default function Home() {
     mediasPorGeladeira,
     exportarCSV,
     carregarDados,
+    historicoDesde,
   } = useGeladeiras();
 
   const handleLogout = async () => {
@@ -253,6 +257,7 @@ export default function Home() {
               <Download className="w-4 h-4" />
               Exportar
             </button>
+            <button onClick={() => setShowConfiguracoes(true)} className="p-2.5 text-muted-foreground hover:text-primary transition-colors" title="Configurações" aria-label="Configurações"><Settings className="w-5 h-5" /></button>
             <button
               onClick={handleLogout}
               className="p-2 text-muted-foreground hover:text-destructive transition-colors"
@@ -501,6 +506,7 @@ export default function Home() {
         <QRCodeDialog open={showQRCode} onClose={() => setShowQRCode(false)} />
       )}
 
+      <ConfiguracoesDialog open={showConfiguracoes} onClose={() => setShowConfiguracoes(false)} onAtualizar={carregarDados} />
       {showFaltantes && (
         <FaltantesView
           geladeiras={geladeirasAtivas}
@@ -508,6 +514,7 @@ export default function Home() {
           onClose={() => setShowFaltantes(false)}
           onRegistrar={registrarTemperatura}
           onPreencherEstimativas={preencherEstimativas}
+          historicoDesde={historicoDesde}
         />
       )}
     </main>
