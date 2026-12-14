@@ -39,3 +39,9 @@ test("estimativa não gera alerta de variação nem simula medição real", () =
   assert.ok(!a.some(n=>n.tipo==="critica"));
   assert.match(a.find(n=>n.tipo==="resumo").mensagem,/0 de 1 equipamentos medidos/);
 });
+
+test("lacunas longas usam os dias reais mais próximos e respeitam primeiro registro", () => {
+  const registros=[r("a","2026-12-02",-20),r("b","2026-12-10",-10),r("s","2026-12-06",100,"estimativa")];
+  const pedidos=[pedido("2026-12-01"),pedido("2026-12-05"),pedido("2026-12-11")];
+  assert.deepEqual(calcularEstimativas(pedidos,[g],registros,now),[{...pedido("2026-12-05"),temperatura:-15},{...pedido("2026-12-11"),temperatura:-10}]);
+});

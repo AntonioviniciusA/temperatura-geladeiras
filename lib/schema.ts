@@ -7,6 +7,7 @@ export const geladeiras = sqliteTable('geladeiras', {
   descricao: text('descricao').notNull(),
   local: text('local').notNull(),
   criadoEm: text('criadoEm').notNull(),
+  primeiraMedicaoEm: text('primeiraMedicaoEm'),
   ordem: integer('ordem').notNull().default(0),
   estado: text('estado', { enum: ['ligada', 'desligada', 'arquivada'] }).notNull().default('ligada'),
   estadoDesde: text('estadoDesde'),
@@ -44,6 +45,7 @@ export const configuracoesSistema = sqliteTable('configuracoes_sistema', {
   senhaMestreHash: text('senhaMestreHash'),
   versaoSessao: integer('versaoSessao').notNull().default(1),
   historicoDias: integer('historicoDias'),
+  historicoInicio: text('historicoInicio'),
   logsDias: integer('logsDias').default(30),
   ultimaLimpeza: text('ultimaLimpeza'),
 });
@@ -57,3 +59,5 @@ export const tentativasSistema = sqliteTable('tentativas_sistema', {
   quantidade: integer('quantidade').notNull(),
   inicio: integer('inicio').notNull(),
 });
+
+export const migracoesSistema = sqliteTable('migracoes_sistema', { id: text('id').primaryKey() });

@@ -23,7 +23,8 @@ export function limitesDia(dia: string) {
 }
 export type PedidoEstimativa = { geladeiraId: string; dia: string };
 export type ResultadoEstimativas = { preenchidos: number; ignorados: number };
-export const LIMITE_LOTE = 150;
+export const LIMITE_LOTE = 100;
+export const INICIO_HISTORICO_AGOSTO = "2026-08-01";
 
 export function indexarRegistros(registros: RegistroTemperatura[]) {
   const porDia = new Map<string, { total: number; somaReal: number; quantidadeReal: number; soma: number }>();
@@ -41,14 +42,47 @@ export function indexarRegistros(registros: RegistroTemperatura[]) {
   }
   return porDia;
 }
-export function mediaVizinha(indice: ReturnType<typeof indexarRegistros>, gid: string, dia: string) {
-  const valores = [-1, 1].map(n => indice.get(gid + ":" + deslocarDia(dia, n)))
-    .filter(v => v && v.quantidadeReal > 0)
-    .map(v => v!.somaReal / v!.quantidadeReal);
-  return valores.length ? Math.round(valores.reduce((a,b) => a+b,0) / valores.length * 10) / 10 : null;
+export function indexarDiasReais(indice: ReturnType<typeof indexarRegistros>) {
+  const mapa = new Map<string, {dia:string; media:number}[]>();
+  for (const [chave,v] of indice) {
+    if (!v.quantidadeReal) continue;
+    const gid=chave.slice(0,-11), dia=chave.slice(-10);
+    const dias=mapa.get(gid) ?? [];
+    dias.push({dia,media:v.somaReal/v.quantidadeReal});mapa.set(gid,dias);
+  }
+  for (const dias of mapa.values()) dias.sort((a,b)=>a.dia.localeCompare(b.dia));
+  return mapa;
+}
+export function mediaVizinha(indice: ReturnType<typeof indexarRegistros>, gid: string, dia: string, diasReais = indexarDiasReais(indice)) {
+  const dias=diasReais.get(gid) ?? [];
+  let esquerda=0,direita=dias.length;
+  while(esquerda<direita){const meio=(esquerda+direita)>>1;if(dias[meio].dia<dia)esquerda=meio+1;else direita=meio;}
+  const antes=dias[esquerda-1], depois=dias[esquerda]?.dia===dia?dias[esquerda+1]:dias[esquerda];
+  const valores=[antes?.media,depois?.media].filter((v):v is number=>v!==undefined);
+  return valores.length ? Math.round(valores.reduce((a,b)=>a+b,0)/valores.length*10)/10 : null;
+}
+export function inicioRegistro(g:Geladeira, diasReais:ReturnType<typeof indexarDiasReais>) {
+  const primeira = g.primeiraMedicaoEm ? diaBrasilia(g.primeiraMedicaoEm) : diasReais.get(g.id)?.[0]?.dia;
+  if(!primeira) return null;
+  return [primeira,diaBrasilia(g.criadoEm)].sort().at(-1)!;
+}
+export function listarFaltantes(geladeiras:Geladeira[],registros:RegistroTemperatura[],inicio:string,agora=new Date(),corte?:string|null):PedidoEstimativa[] {
+  const indice=indexarRegistros(registros), reais=indexarDiasReais(indice), hoje=diaBrasilia(agora);
+  const pedidos:PedidoEstimativa[]=[];
+  for(const g of geladeiras){
+    if(g.estado==="arquivada"||g.estado==="desligada")continue;
+    const primeira=inicioRegistro(g,reais);
+    if(!primeira||!reais.get(g.id)?.length)continue;
+    for(let dia=primeira>inicio?primeira:inicio;dia<hoje;dia=deslocarDia(dia,1)){
+      if(corte && dia+"T15:00:00.000Z"<corte)continue;
+      if(!indice.has(g.id+":"+dia))pedidos.push({geladeiraId:g.id,dia});
+    }
+  }
+  return pedidos;
 }
 export function calcularEstimativas(pedidos: PedidoEstimativa[], geladeiras: Geladeira[], registros: RegistroTemperatura[], agora = new Date()) {
   const indice = indexarRegistros(registros);
+  const diasReais = indexarDiasReais(indice);
   const equipamentos = new Map(geladeiras.map(g => [g.id,g]));
   const vistos = new Set<string>();
   const hoje = diaBrasilia(agora);
@@ -58,8 +92,8 @@ export function calcularEstimativas(pedidos: PedidoEstimativa[], geladeiras: Gel
     vistos.add(chave);
     const g = equipamentos.get(p.geladeiraId);
     if (!g || g.estado === "arquivada" || g.estado === "desligada" || !dataValida(p.dia)
-      || p.dia >= hoje || p.dia < diaBrasilia(g.criadoEm) || indice.has(chave)) return [];
-    const temperatura = mediaVizinha(indice,p.geladeiraId,p.dia);
+      || p.dia >= hoje || !inicioRegistro(g,diasReais) || p.dia < inicioRegistro(g,diasReais)! || indice.has(chave)) return [];
+    const temperatura = mediaVizinha(indice,p.geladeiraId,p.dia,diasReais);
     return temperatura === null ? [] : [{ ...p, temperatura }];
   });
 }
