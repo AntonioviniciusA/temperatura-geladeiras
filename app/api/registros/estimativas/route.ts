@@ -1,25 +1,27 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import { createHash, timingSafeEqual, randomUUID } from "node:crypto";
+import { sessaoValida } from "@/lib/auth-sistema";
+import { lerConfiguracoes, permitirTentativa, limparTentativas } from "@/lib/configuracoes";
+import { conferirSenha } from "@/lib/seguranca-senhas";
+import { corteRetencao } from "@/lib/retencao";
+import { randomUUID } from "node:crypto";
 import { getDb, getDbClient, ensureEquipmentStatus } from "@/lib/db";
 import { geladeiras, registrosTemperatura } from "@/lib/schema";
 import { calcularEstimativas, dataValida, limitesDia, LIMITE_LOTE, type PedidoEstimativa } from "@/lib/estimativas";
 
 export const maxDuration = 30;
 
-function senhaCorreta(recebida: string, esperada: string) {
-  const hash = (v: string) => createHash("sha256").update(v).digest();
-  return timingSafeEqual(hash(recebida), hash(esperada));
-}
 export async function POST(req: Request) {
   try {
-    if ((await cookies()).get("auth_session")?.value !== "authenticated")
+    if (!await sessaoValida())
       return NextResponse.json({ error: "Faça login antes de continuar." }, { status: 401 });
-    const mestre = process.env.MASTER_PASSWORD;
-    if (!mestre) return NextResponse.json({ error: "Senha mestre ainda não configurada." }, { status: 503 });
+    const config = await lerConfiguracoes();
+    const mestre = config.senhaMestreHash;
+    if (!mestre) return NextResponse.json({ error: "Cadastre a senha mestre em Configurações." }, { status: 503 });
     const { senha, pedidos } = await req.json();
-    if (typeof senha !== "string" || senha.length > 512 || !senhaCorreta(senha, mestre))
+    if (!await permitirTentativa("estimativas")) return NextResponse.json({error:"Muitas tentativas. Aguarde cinco minutos."},{status:429});
+    if (!await conferirSenha(senha, mestre))
       return NextResponse.json({ error: "Senha mestre incorreta." }, { status: 403 });
+    await limparTentativas("estimativas");
     if (!Array.isArray(pedidos) || pedidos.length === 0 || pedidos.length > LIMITE_LOTE || pedidos.some(p =>
       !p || typeof p.geladeiraId !== "string" || typeof p.dia !== "string" || !dataValida(p.dia)))
       return NextResponse.json({ error: "Seleção de registros inválida." }, { status: 400 });
@@ -30,7 +32,8 @@ export async function POST(req: Request) {
       db.select().from(geladeiras),
       db.select().from(registrosTemperatura),
     ]);
-    const estimativas = calcularEstimativas(pedidos as PedidoEstimativa[], equipamentos, registros);
+    const corte = corteRetencao(config.historicoDias);
+    const estimativas = calcularEstimativas((pedidos as PedidoEstimativa[]).filter(p => !corte || p.dia + "T15:00:00.000Z" >= corte), equipamentos, registros);
     const client = getDbClient();
     let preenchidos = 0;
     if (estimativas.length) {

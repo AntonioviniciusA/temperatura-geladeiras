@@ -4,11 +4,11 @@ import { getDb, ensureEquipmentStatus } from "@/lib/db";
 import { geladeiras } from "@/lib/schema";
 import { addLog } from "@/lib/logs";
 import type { EstadoGeladeira } from "@/lib/types";
-import { cookies } from "next/headers";
+import { sessaoValida } from "@/lib/auth-sistema";
 
 async function alterarEstado(id: string, estado: EstadoGeladeira) {
   // Usa a mesma proteção administrativa do painel atual.
-  if ((await cookies()).get("auth_session")?.value !== "authenticated")
+  if (!await sessaoValida())
     return NextResponse.json({ error: "Acesso restrito" }, { status: 401 });
   await ensureEquipmentStatus();
   const db = getDb();

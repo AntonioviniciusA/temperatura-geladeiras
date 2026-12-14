@@ -154,6 +154,7 @@ export function GeladeiraDetalhes({
       return [
         {
           tipo: "prevencao",
+          severidade: "info" as const,
           mensagem: "Manter rotinas de medição em dia para garantir o monitoramento contínuo.",
         },
       ];

@@ -15,17 +15,21 @@ import { estadoAgenda } from "@/lib/agenda-notificacoes";
 export function useGeladeiras() {
   const [geladeiras, setGeladeiras] = useState<Geladeira[]>([]);
   const [registros, setRegistros] = useState<RegistroTemperatura[]>([]);
+  const [historicoDesde,setHistoricoDesde] = useState<string | null>(null);
   const [logs, setLogs] = useState<Log[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const carregarDados = useCallback(async () => {
     try {
-      const [resGel, resReg] = await Promise.all([
+      const [resGel, resReg, resConfig] = await Promise.all([
         fetch("/api/geladeiras"),
         fetch("/api/registros"),
+        fetch("/api/configuracoes", {cache:"no-store"}),
       ]);
 
+      if (resGel.status===401 || resReg.status===401) { window.location.reload(); return; }
+      if(resConfig.ok) setHistoricoDesde((await resConfig.json()).historicoDesde ?? null);
       if (!resGel.ok || !resReg.ok) throw new Error("Erro ao carregar dados");
 
       let geladeirasData = await resGel.json();
@@ -218,7 +222,7 @@ export function useGeladeiras() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error("Erro ao registrar");
+      if (!res.ok) { const e = await res.json().catch(()=>({})); throw new Error(e.error || "Erro ao registrar"); }
       const novo = await res.json();
       setRegistros((prev) => [novo, ...prev]);
       await carregarDados(); // Refresh logs and joined data
@@ -326,6 +330,7 @@ export function useGeladeiras() {
 
   return {
     geladeiras,
+    historicoDesde,
     registros,
     logs,
     medicaoHoje,

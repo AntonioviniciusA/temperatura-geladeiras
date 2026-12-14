@@ -3,7 +3,6 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { useToast } from "@/components/ui/use-toast";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -124,15 +123,6 @@ export default function LoginPage() {
                 )}
               </Button>
             </form>
-
-            <div className="mt-4 text-center">
-              <Link
-                href="/recuperar-senha"
-                className="text-sm text-primary hover:underline"
-              >
-                Esqueci minha senha
-              </Link>
-            </div>
           </CardContent>
         </Card>
 

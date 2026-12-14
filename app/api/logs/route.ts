@@ -1,3 +1,4 @@
+import { sessaoValida } from "@/lib/auth-sistema";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { logs } from "@/lib/schema";
@@ -6,14 +7,14 @@ import { cleanupOldLogs } from "@/lib/logs";
 
 export async function GET() {
   try {
+    if (!await sessaoValida()) return NextResponse.json({ error: "Acesso restrito" }, { status: 401 });
     await cleanupOldLogs();
 
     const db = getDb();
     const result = await db
       .select()
       .from(logs)
-      .orderBy(sql`${logs.dataHora} DESC`)
-      .limit(100);
+      .orderBy(sql`${logs.dataHora} DESC`);
     return NextResponse.json(result);
   } catch (error) {
     return NextResponse.json({ error: "Erro ao buscar logs" }, { status: 500 });
@@ -22,6 +23,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    if (!await sessaoValida()) return NextResponse.json({ error: "Acesso restrito" }, { status: 401 });
     const db = getDb();
     const { acao, detalhes } = await req.json();
     const id = crypto.randomUUID();

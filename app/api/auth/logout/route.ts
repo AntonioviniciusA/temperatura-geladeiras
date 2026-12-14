@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
-
+import { encerrarSessao } from "@/lib/auth-sistema";
 export async function POST() {
-  const cookieStore = await cookies();
-  cookieStore.delete("auth_session");
-  return NextResponse.json({ success: true });
+  try { await encerrarSessao(); return NextResponse.json({success:true}); }
+  catch { return NextResponse.json({error:"Erro ao sair"},{status:500}); }
 }

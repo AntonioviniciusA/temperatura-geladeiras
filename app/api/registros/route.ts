@@ -1,3 +1,7 @@
+import { aplicarRetencao } from "@/lib/limpeza-retencao";
+import { lerConfiguracoes } from "@/lib/configuracoes";
+import { corteRetencao } from "@/lib/retencao";
+import { sessaoValida } from "@/lib/auth-sistema";
 import { NextResponse } from "next/server";
 import { getDb, ensureEquipmentStatus } from "@/lib/db";
 import { registrosTemperatura, geladeiras } from "@/lib/schema";
@@ -7,7 +11,8 @@ import { addLog } from "@/lib/logs";
 
 export async function GET() {
   try {
-    await ensureEquipmentStatus();
+    if (!await sessaoValida()) return NextResponse.json({ error: "Acesso restrito" }, { status: 401 });
+    await aplicarRetencao();
     const db = getDb();
     const result = await db
       .select({
@@ -33,6 +38,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    if (!await sessaoValida()) return NextResponse.json({ error: "Acesso restrito" }, { status: 401 });
     await ensureEquipmentStatus();
     const db = getDb();
     const body = await req.json();
@@ -49,6 +55,8 @@ export async function POST(req: Request) {
       ? new Date(typeof providedDataHora === "string" && dataValida(providedDataHora) ? providedDataHora + "T15:00:00Z" : providedDataHora).toISOString()
       : new Date().toISOString();
 
+    const corte = corteRetencao((await lerConfiguracoes()).historicoDias);
+    if(corte && dataHora<corte) return NextResponse.json({error:"Data fora do período de retenção."},{status:409});
     await db.insert(registrosTemperatura).values({
       id,
       geladeiraId,
@@ -69,6 +77,7 @@ export async function POST(req: Request) {
 
 export async function PUT(req: Request) {
   try {
+    if (!await sessaoValida()) return NextResponse.json({ error: "Acesso restrito" }, { status: 401 });
     await ensureEquipmentStatus();
     const db = getDb();
     const { id, temperatura } = await req.json();
@@ -101,6 +110,7 @@ export async function PUT(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
+    if (!await sessaoValida()) return NextResponse.json({ error: "Acesso restrito" }, { status: 401 });
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
 
