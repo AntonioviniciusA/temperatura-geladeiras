@@ -11,6 +11,7 @@ import type {
 
 import { LIMITE_LOTE, type PedidoEstimativa, type ResultadoEstimativas } from "@/lib/estimativas";
 import { estadoAgenda } from "@/lib/agenda-notificacoes";
+import { TemperaturaForaDoNormalError, type ConfirmacaoTemperatura } from "@/lib/temperatura-form";
 
 export function useGeladeiras() {
   const [geladeiras, setGeladeiras] = useState<Geladeira[]>([]);
@@ -214,15 +215,21 @@ export function useGeladeiras() {
   );
 
   const registrarTemperatura = useCallback(
-    async (geladeiraId: string, temperatura: number, dataHora?: string) => {
-      const body: any = { geladeiraId, temperatura };
+    async (geladeiraId: string, temperatura: number, dataHora?: string, confirmacao?: ConfirmacaoTemperatura) => {
+      const body: { geladeiraId: string; temperatura: number; dataHora?: string } & ConfirmacaoTemperatura = { geladeiraId, temperatura, ...confirmacao };
       if (dataHora) body.dataHora = dataHora;
       const res = await fetch("/api/registros", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) { const e = await res.json().catch(()=>({})); throw new Error(e.error || "Erro ao registrar"); }
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        if (res.status === 409 && e.code === "TEMPERATURA_FORA_DO_NORMAL" && e.aviso) {
+          throw new TemperaturaForaDoNormalError(e.aviso);
+        }
+        throw new Error(e.error || "Erro ao registrar");
+      }
       const novo = await res.json();
       setRegistros((prev) => [novo, ...prev]);
       await carregarDados(); // Refresh logs and joined data
