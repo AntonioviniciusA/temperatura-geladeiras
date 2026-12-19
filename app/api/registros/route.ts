@@ -5,7 +5,8 @@ import { sessaoValida } from "@/lib/auth-sistema";
 import { NextResponse } from "next/server";
 import { getDb, ensureEquipmentStatus } from "@/lib/db";
 import { registrosTemperatura, geladeiras } from "@/lib/schema";
-import { eq, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { conferirTemperatura, MAX_MEDICOES_REFERENCIA } from "@/lib/temperatura-form";
 import { dataValida } from "@/lib/estimativas";
 import { addLog } from "@/lib/logs";
 
@@ -42,7 +43,7 @@ export async function POST(req: Request) {
     await ensureEquipmentStatus();
     const db = getDb();
     const body = await req.json();
-    const { geladeiraId, temperatura, dataHora: providedDataHora } = body;
+    const { geladeiraId, temperatura, dataHora: providedDataHora, confirmada, temperaturaOriginal } = body;
     if (typeof temperatura !== "number" || !Number.isFinite(temperatura) || typeof geladeiraId !== "string")
       return NextResponse.json({ error: "Temperatura inválida" }, { status: 400 });
     await ensureEquipmentStatus();
@@ -57,6 +58,38 @@ export async function POST(req: Request) {
 
     const corte = corteHistorico(await lerConfiguracoes());
     if(corte && dataHora<corte) return NextResponse.json({error:"Data fora do período de retenção."},{status:409});
+
+    // A conferência acontece antes de inserir a leitura da rotina diária.
+    // Registros históricos e estimativas continuam seguindo seus fluxos próprios.
+    let detalheConferencia = "";
+    if (!providedDataHora) {
+      const recentes = await db.select({ temperatura: registrosTemperatura.temperatura })
+        .from(registrosTemperatura)
+        .where(and(
+          eq(registrosTemperatura.geladeiraId, geladeiraId),
+          eq(registrosTemperatura.origem, "medicao"),
+          lt(registrosTemperatura.dataHora, dataHora),
+          ...(corte ? [gte(registrosTemperatura.dataHora, corte)] : []),
+        ))
+        .orderBy(desc(registrosTemperatura.dataHora))
+        .limit(MAX_MEDICOES_REFERENCIA);
+      const valores = recentes.map(r => r.temperatura);
+      const aviso = conferirTemperatura(temperatura, valores);
+      if (aviso && confirmada !== true) {
+        return NextResponse.json({
+          error: "Temperatura fora do normal",
+          code: "TEMPERATURA_FORA_DO_NORMAL",
+          aviso,
+        }, { status: 409 });
+      }
+      if (aviso) {
+        detalheConferencia = " (temperatura fora do normal confirmada explicitamente)";
+      } else if (typeof temperaturaOriginal === "number" && Number.isFinite(temperaturaOriginal)
+        && conferirTemperatura(temperaturaOriginal, valores)?.correcaoNegativa === temperatura) {
+        detalheConferencia = ` (sinal corrigido pelo operador de ${temperaturaOriginal}°C para ${temperatura}°C)`;
+      }
+    }
+
     await db.insert(registrosTemperatura).values({
       id,
       geladeiraId,
@@ -66,7 +99,7 @@ export async function POST(req: Request) {
 
     await addLog(
       "Adicionar Registro",
-      `Novo registro para geladeira ${geladeiraId}: ${temperatura}°C (data: ${dataHora})`,
+      `Novo registro para geladeira ${geladeiraId}: ${temperatura}°C (data: ${dataHora})${detalheConferencia}`,
     );
 
     return NextResponse.json({ id, geladeiraId, temperatura, dataHora });

@@ -93,5 +93,33 @@ try {
   const raw=(await db.execute("SELECT senhaAcessoHash,senhaMestreHash FROM configuracoes_sistema")).rows[0];
   assert.ok(raw.senhaAcessoHash.startsWith("scrypt:")&&raw.senhaMestreHash.startsWith("scrypt:"));
   assert.ok(!JSON.stringify((await config(undefined,c)).j).includes("Hash"));
+  // Conferência de temperatura: apenas o equipamento e medições reais anteriores.
+  const diaAnterior = new Date(Date.now()-86400000).toISOString();
+  const diaFuturo = new Date(Date.now()+86400000).toISOString();
+  await db.batch([
+    {sql:"INSERT INTO geladeiras (id,codigo,descricao,local,criadoEm) VALUES ('freezer','03','Freezer teste','Teste',?),('resfriador','04','Resfriador teste','Teste',?)",args:[diaAnterior,diaAnterior]},
+    {sql:"INSERT INTO registros_temperatura (id,geladeiraId,temperatura,origem,dataHora) VALUES ('f1','freezer',-18,'medicao',?),('f2','freezer',-18,'medicao',?),('f3','freezer',17,'estimativa',?),('f4','freezer',17,'estimativa',?),('f5','freezer',17,'medicao',?),('r1','resfriador',4,'medicao',?)",args:[diaAnterior,diaAnterior,diaAnterior,diaAnterior,diaFuturo,diaAnterior]},
+  ],"write");
+  const registrar=(body,code=200)=>status("/api/registros",body,c,code);
+  const totalFreezer=async()=>Number((await db.execute("SELECT COUNT(*) AS total FROM registros_temperatura WHERE geladeiraId='freezer'")).rows[0].total);
+  const antes=await totalFreezer();
+  const suspeita=(await registrar({geladeiraId:"freezer",temperatura:17},409)).j;
+  assert.equal(suspeita.code,"TEMPERATURA_FORA_DO_NORMAL");
+  assert.deepEqual(suspeita.aviso,{informada:17,habitual:-18,diferenca:35,correcaoNegativa:-17,motivo:"historico"});
+  assert.equal(await totalFreezer(),antes);
+  const corrigida=(await registrar({geladeiraId:"freezer",temperatura:-17,temperaturaOriginal:17})).j;
+  assert.equal(corrigida.temperatura,-17);
+  assert.equal(await totalFreezer(),antes+1);
+  assert.ok((await db.execute("SELECT detalhes FROM logs WHERE detalhes LIKE '%sinal corrigido pelo operador%'")).rows.length===1);
+  await registrar({geladeiraId:"freezer",temperatura:17,confirmada:"true"},409);
+  const confirmada=(await registrar({geladeiraId:"freezer",temperatura:17,confirmada:true})).j;
+  assert.equal(confirmada.temperatura,17);
+  assert.equal(await totalFreezer(),antes+2);
+  assert.ok((await db.execute("SELECT detalhes FROM logs WHERE detalhes LIKE '%temperatura fora do normal confirmada%'")).rows.length===1);
+  const avisoResfriador=(await registrar({geladeiraId:"resfriador",temperatura:17},409)).j.aviso;
+  assert.equal(avisoResfriador.habitual,4);
+  assert.equal(avisoResfriador.correcaoNegativa,null);
+  await registrar({geladeiraId:"resfriador",temperatura:4});
+  console.log("API: confirmação de desvios, correção de sinal e preservação dos registros OK.");
   console.log("API: cadastro único, troca de senhas, revogação, estimativas, retenções independentes e proteção de credenciais OK.");
 }finally{db.close();server.kill();if(server.exitCode===null) await new Promise(r=>server.once("exit",r));await rm(dir,{recursive:true,force:true});}

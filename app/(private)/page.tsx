@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { GeladeiraCard } from "@/components/geladeira-card";
 import { GeladeiraForm } from "@/components/geladeira-form";
 import { MedicaoWizard } from "@/components/medicao-wizard";
+import { TemperaturaForaDoNormalError, type ConfirmacaoTemperatura } from "@/lib/temperatura-form";
 import { CentralNotificacoes } from "@/components/central-notificacoes";
 import { ConfiguracoesDialog } from "@/components/configuracoes-dialog";
 import { NotificationSettings } from "@/components/notification-settings";
@@ -206,11 +207,12 @@ export default function Home() {
   const handleRegistrarTemperatura = async (
     id: string,
     temp: number,
-    dataHora?: string,
+    confirmacao?: ConfirmacaoTemperatura,
   ) => {
     try {
-      await registrarTemperatura(id, temp, dataHora);
+      await registrarTemperatura(id, temp, undefined, confirmacao);
     } catch (err: any) {
+      if (err instanceof TemperaturaForaDoNormalError) throw err;
       toast({
         title: "Erro na medição",
         description: err.message,
