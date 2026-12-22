@@ -6,6 +6,8 @@ export interface Geladeira {
   descricao: string;
   local: string;
   criadoEm: string;
+  limiteMin?: number | null;
+  limiteMax?: number | null;
   primeiraMedicaoEm?: string | null;
   ordem: number;
   estado?: EstadoGeladeira;

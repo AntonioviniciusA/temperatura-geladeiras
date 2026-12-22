@@ -83,6 +83,8 @@ export function ensureEquipmentStatus(): Promise<void> {
     const client = createDbClient();
     try {
       for (const [campo, ddl] of [
+        ["limiteMin", "ALTER TABLE geladeiras ADD COLUMN limiteMin REAL"],
+        ["limiteMax", "ALTER TABLE geladeiras ADD COLUMN limiteMax REAL"],
         ["estado", "ALTER TABLE geladeiras ADD COLUMN estado TEXT NOT NULL DEFAULT 'ligada'"],
         ["estadoDesde", "ALTER TABLE geladeiras ADD COLUMN estadoDesde TEXT"],
         ["primeiraMedicaoEm", "ALTER TABLE geladeiras ADD COLUMN primeiraMedicaoEm TEXT"],

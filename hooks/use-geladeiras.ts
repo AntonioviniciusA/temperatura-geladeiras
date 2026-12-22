@@ -89,39 +89,34 @@ export function useGeladeiras() {
     return medias;
   }, [geladeiras, registros]);
 
-  // Função para obter status baseado na média da geladeira
+  // Não declarar conformidade sem uma faixa definida.
   const getStatusPorGeladeira = useCallback(
     (temp: number, geladeiraId: string) => {
-      const media = mediasPorGeladeira.get(geladeiraId);
-
-      // Se não houver média (nenhum registro), usa valores padrão
-      if (media === undefined) {
-        if (temp <= -15) return { color: "text-primary", label: "Ideal" };
-        if (temp <= -10) return { color: "text-accent", label: "Aceitável" };
-        if (temp <= 0) return { color: "text-warning", label: "Atenção" };
-        return { color: "text-destructive", label: "Crítico" };
+      const g = geladeiras.find(item => item.id === geladeiraId);
+      if (g?.limiteMin != null && g.limiteMax != null) {
+        if (temp < g.limiteMin || temp > g.limiteMax) return { color: "text-destructive", label: "Fora da faixa" };
+        return { color: "text-primary", label: "Na faixa" };
       }
-
-      // Define faixas relativas à média:
-      // Ideal: até 2°C acima da média
-      // Aceitável: até 5°C acima da média
-      // Atenção: até 10°C acima da média
-      // Crítico: mais de 10°C acima da média
-      const diff = temp - media;
-      if (diff <= 2) return { color: "text-primary", label: "Ideal" };
-      if (diff <= 5) return { color: "text-accent", label: "Aceitável" };
-      if (diff <= 10) return { color: "text-warning", label: "Atenção" };
-      return { color: "text-destructive", label: "Crítico" };
+      return { color: "text-muted-foreground", label: "Sem faixa" };
     },
-    [mediasPorGeladeira],
+    [geladeiras],
   );
 
-  // Derivações (sempre atualizadas)
   const hoje = estadoAgenda(new Date(), "09:00", null).dia;
   const geladeirasAtivas = useMemo(() => geladeiras.filter(g => g.estado !== "desligada" && g.estado !== "arquivada"), [geladeiras]);
   const registrosHoje = useMemo(
-    () => registros.filter((r) => r.origem !== "estimativa" && Number.isFinite(Date.parse(r.dataHora)) && estadoAgenda(new Date(r.dataHora), "09:00", null).dia === hoje),
-    [registros, hoje],
+    () => {
+      const ativas = new Map(geladeirasAtivas.map(g => [g.id, g]));
+      const agora = Date.now();
+      return registros.filter(r => {
+        const g = ativas.get(r.geladeiraId);
+        const tempo = Date.parse(r.dataHora);
+        return g && r.origem !== "estimativa" && Number.isFinite(r.temperatura) && tempo <= agora &&
+          (!g.estadoDesde || tempo >= Date.parse(g.estadoDesde)) &&
+          estadoAgenda(new Date(tempo), "09:00", null).dia === hoje;
+      });
+    },
+    [registros, hoje, geladeirasAtivas],
   );
 
   const medicaoHoje: MedicaoDiaria | null = useMemo(() => {
