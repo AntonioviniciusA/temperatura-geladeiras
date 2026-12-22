@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { pendenciasDiarias, type NotificacaoInterna } from "@/lib/notificacoes";
 import { HORARIO_PADRAO, horarioInicial, horarioValido, estadoAgenda } from "@/lib/agenda-notificacoes";
 
 const NOTIFICATION_TIME_KEY = "bpv:notification_time:v2";
@@ -108,8 +109,13 @@ export function useNotifications() {
         await executarUmaVez(LAST_NOTIFICATION_KEY, async () => {
           const { dia, enviar } = estadoAgenda(new Date(), notificationTime, ler(LAST_NOTIFICATION_KEY));
           if (!enviar) return;
+          const resposta = await fetch("/api/public", { cache: "no-store" });
+          if (!resposta.ok) return;
+          const { geladeiras, registros } = await resposta.json();
+          const total = pendenciasDiarias(geladeiras, registros, new Date()).length;
+          if (!total) { salvar(LAST_NOTIFICATION_KEY, dia); return; }
           await mostrarNotificacao("BPV · Hora de medir as temperaturas!", {
-            body: "Não esqueça de registrar as temperaturas das geladeiras hoje.",
+            body: total === 1 ? "Falta medir um equipamento." : "Faltam medir " + total + " equipamentos.",
             icon: "/pwa-icon-192.png", tag: "medicao-diaria",
             data: { kind: "daily" },
           });
@@ -126,4 +132,23 @@ export function useNotifications() {
 
   return { permission, notificationTime, isSupported, requestPermission, updateNotificationTime,
     permissionError };
+}
+
+// Apenas leituras recentes, com o painel aberto. Uma entrega por incidente e navegador.
+export async function avisarCriticas(itens: NotificacaoInterna[], agora: Date) {
+  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  const chave = "bpv:criticas:v1";
+  try {
+    await executarUmaVez(chave, async () => {
+      const enviadas = new Set<string>(JSON.parse(ler(chave) ?? "[]"));
+      const novas = itens.filter(n => !enviadas.has(n.id) && agora.getTime() - Date.parse(n.dataHora) <= 30 * 60_000);
+      if (!novas.length) return;
+      await mostrarNotificacao(novas.length === 1 ? novas[0].titulo : novas.length + " alertas críticos de temperatura", {
+        body: novas.length === 1 ? novas[0].mensagem : "Confira os equipamentos no painel.",
+        icon: "/pwa-icon-192.png", tag: "bpv-temperatura-" + novas[0].id,
+      });
+      novas.forEach(n => enviadas.add(n.id));
+      salvar(chave, JSON.stringify([...enviadas].slice(-300)));
+    });
+  } catch { /* A central continua disponível sem notificações do navegador. */ }
 }

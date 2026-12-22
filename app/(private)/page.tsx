@@ -288,6 +288,8 @@ export default function Home() {
         )}
 
         <CentralNotificacoes
+          horario={notificacoesDispositivo.notificationTime}
+          atualizar={carregarDados}
           geladeiras={geladeiras}
           registros={registros}
           onVerDetalhes={handleVerDetalhesGeladeira}

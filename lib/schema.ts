@@ -10,6 +10,8 @@ export const geladeiras = sqliteTable('geladeiras', {
   primeiraMedicaoEm: text('primeiraMedicaoEm'),
   ordem: integer('ordem').notNull().default(0),
   estado: text('estado', { enum: ['ligada', 'desligada', 'arquivada'] }).notNull().default('ligada'),
+  limiteMin: real('limiteMin'),
+  limiteMax: real('limiteMax'),
   estadoDesde: text('estadoDesde'),
 });
 

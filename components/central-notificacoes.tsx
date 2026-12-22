@@ -1,5 +1,7 @@
 "use client";
 
+import { LimitesTemperatura } from "./limites-temperatura";
+import { avisarCriticas } from "@/hooks/use-notifications";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Bell, Check, ChevronDown, Clock, Trash2 } from "lucide-react";
 import type { Geladeira, RegistroTemperatura } from "@/lib/types";
@@ -29,8 +31,8 @@ function lerEstado(): EstadoNotificacoes {
 type Dados = { geladeiras: Geladeira[]; registros: RegistroTemperatura[] };
 
 export function CentralNotificacoes({
-  geladeiras, registros, onVerDetalhes,
-}: Dados & { onVerDetalhes: (id: string) => void }) {
+  geladeiras, registros, onVerDetalhes, horario = "09:00", atualizar,
+}: Dados & { horario?: string; atualizar?: () => void; onVerDetalhes: (id: string) => void }) {
   const [dados, setDados] = useState<Dados>({ geladeiras, registros });
   const [agora, setAgora] = useState(() => new Date());
   const [lidas, setLidas] = useState<string[]>([]);
@@ -153,9 +155,14 @@ export function CentralNotificacoes({
     };
   }, [geladeiras, registros]);
 
-  const notificacoes = useMemo(() => gerarCentralNotificacoes(dados.geladeiras, dados.registros, agora), [dados, agora]);
+  const notificacoes = useMemo(() => gerarCentralNotificacoes(dados.geladeiras, dados.registros, agora, horario), [dados, agora, horario]);
   const { visiveis, naoLidas, lidasVisiveis } = separarNotificacoes(estadoPronto || falhaEstado ? notificacoes : [], lidas, apagadas);
   const criticas = naoLidas.filter(n => n.tipo === "critica");
+
+  useEffect(() => {
+    if (estadoPronto && sincronizado && !falha && !falhaEstado && criticas.length)
+      void avisarCriticas(criticas, agora);
+  }, [estadoPronto, sincronizado, falha, falhaEstado, criticas, agora]);
 
   function marcarLidas(ids: string[]) {
     aplicarEstado({ lidas: ids, apagadas: [] });
@@ -185,13 +192,18 @@ export function CentralNotificacoes({
         </div>
         <ChevronDown className={`w-5 h-5 transition-transform ${aberta ? "rotate-180" : ""}`} />
       </button>
+      {!aberta && dados.geladeiras.some(g => g.estado !== "arquivada" && g.estado !== "desligada" && g.limiteMin == null) &&
+        <button type="button" onClick={() => setAberta(true)} className="text-left text-sm text-primary">
+          Há equipamentos sem faixa definida. Configurar limites
+        </button>}
       {falha && <p className="text-sm text-destructive" role="status">Não foi possível atualizar. Exibindo os últimos dados disponíveis.</p>}
       {falhaEstado && <p className="text-sm text-destructive" role="status">Não foi possível sincronizar leituras e exclusões. Tentaremos novamente automaticamente.</p>}
       {(!sincronizado || !estadoPronto) && !falha && !falhaEstado && <p className="text-xs text-muted-foreground">Sincronizando notificações…</p>}
       {!aberta && criticas.length > 0 && <button onClick={() => setAberta(true)} className="w-full text-left text-sm bg-destructive/10 text-destructive p-3 rounded-lg font-medium">{criticas[0].titulo}<span className="block font-normal">{criticas[0].mensagem}</span></button>}
       {aberta && <>
+        <LimitesTemperatura equipamentos={dados.geladeiras.filter(g => g.estado !== "arquivada")} atualizar={atualizar} />
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">Variação ≥ {VARIACAO_CRITICA} °C · Resumo às 9h (Brasília)</p>
+          <p className="text-xs text-muted-foreground">Variação a partir de {VARIACAO_CRITICA} °C. Crítico a partir de {2 * VARIACAO_CRITICA} °C de desvio ou fora da faixa definida. Pendências às {horario} (Brasília).</p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <button type="button" disabled={!naoLidas.length} onClick={() => marcarLidas(naoLidas.map(n => n.id))}
               className="text-sm text-primary disabled:opacity-50 flex items-center gap-1 min-h-10"><Check className="w-4 h-4" /> Marcar todas como lidas</button>

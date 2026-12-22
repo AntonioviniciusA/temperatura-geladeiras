@@ -26,81 +26,6 @@ const formatar = (valor: number) => valor.toLocaleString("pt-BR", {
   maximumFractionDigits: 2,
 });
 
-// Derivadas dos registros persistidos: não exigem integração externa nem um cron.
-export function gerarNotificacoes(
-  geladeiras: Geladeira[],
-  registros: RegistroTemperatura[],
-  agora = new Date(),
-): NotificacaoInterna[] {
-  const { dia, hora } = diaHora(agora);
-  const porGeladeira = new Map<string, RegistroTemperatura[]>();
-  for (const registro of registros) {
-    const tempo = Date.parse(registro.dataHora);
-    if (registro.origem === "estimativa" || !Number.isFinite(tempo) || tempo > agora.getTime() || !Number.isFinite(registro.temperatura)) continue;
-    const lista = porGeladeira.get(registro.geladeiraId) ?? [];
-    lista.push(registro);
-    porGeladeira.set(registro.geladeiraId, lista);
-  }
-  const notificacoes: NotificacaoInterna[] = [];
-  const emOperacao = geladeiras.filter(g => g.estado !== "desligada" && g.estado !== "arquivada");
-  const desligadas = geladeiras.filter(g => g.estado === "desligada");
-  for (const g of desligadas) {
-    notificacoes.push({
-      id: `desligada:${g.id}:${g.estadoDesde ?? g.criadoEm}`,
-      tipo: "critica",
-      titulo: `Equipamento desligado · ${g.codigo} — ${g.descricao}`,
-      mensagem: `${g.local}: marcado como desligado. Medição suspensa até a reativação.`,
-      dataHora: g.estadoDesde ?? g.criadoEm,
-      geladeiraId: g.id,
-    });
-  }
-  let medidasAte9 = 0;
-  let criticasAte9 = 0;
-  for (const geladeira of emOperacao) {
-    const lista = (porGeladeira.get(geladeira.id) ?? []).sort((a, b) =>
-      Date.parse(a.dataHora) - Date.parse(b.dataHora) || a.id.localeCompare(b.id),
-    );
-    const ate9 = lista.filter(r => {
-      const data = diaHora(new Date(r.dataHora));
-      return data.dia === dia && data.hora < "09:00";
-    });
-    if (ate9.length) medidasAte9++;
-    let criticaAte9 = false;
-    for (let i = 1; i < lista.length; i++) {
-      const anterior = lista[i - 1];
-      const atual = lista[i];
-      const diferenca = atual.temperatura - anterior.temperatura;
-      if (Math.abs(diferenca) + 1e-9 < VARIACAO_CRITICA) continue;
-      const data = diaHora(new Date(atual.dataHora));
-      if (data.dia === dia && data.hora < "09:00") criticaAte9 = true;
-      // Preserva todas as ocorrências do dia e a última variação crítica ainda atual.
-      if (data.dia !== dia && i !== lista.length - 1) continue;
-      notificacoes.push({
-        id: `variacao:${anterior.id}:${atual.id}:${anterior.temperatura}:${atual.temperatura}`,
-        tipo: "critica",
-        titulo: `Variação grave · ${geladeira.codigo} — ${geladeira.descricao}`,
-        mensagem: `${geladeira.local}: ${formatar(anterior.temperatura)} °C → ${formatar(atual.temperatura)} °C (${diferenca > 0 ? "+" : ""}${formatar(diferenca)} °C). Verifique o equipamento.`,
-        dataHora: atual.dataHora,
-        geladeiraId: geladeira.id,
-      });
-    }
-    if (criticaAte9) criticasAte9++;
-  }
-  if (hora >= "09:00") {
-    notificacoes.push({
-      id: `resumo:${dia}`,
-      tipo: "resumo",
-      titulo: "Resumo diário · 9h",
-      mensagem: `${medidasAte9} de ${emOperacao.length} equipamentos medidos antes das 9h; ${emOperacao.length - medidasAte9} pendentes; ${criticasAte9} com variação grave no dia até esse horário.${desligadas.length ? ` ${desligadas.length} desligado(s) atualmente.` : ""}`,
-      dataHora: `${dia}T12:00:00.000Z`,
-    });
-  }
-  return notificacoes.sort((a, b) =>
-    Number(b.tipo === "critica") - Number(a.tipo === "critica") ||
-    Date.parse(b.dataHora) - Date.parse(a.dataHora),
-  );
-}
-
 // Ocultação por ID preserva os registros e permite novos alertas do mesmo equipamento.
 export function separarNotificacoes(
   notificacoes: NotificacaoInterna[],
@@ -132,9 +57,6 @@ const FAIXAS_TEMPERATURA = {
   aceitavel: { min: -30, max: -10 },
   critico: { min: -35, max: 0 },
 };
-
-const INTERVALO_SEM_MEDICAO_PARA_FALHA = 6 * 60 * 60 * 1000; // 6 horas em ms
-const DESVIO_TEMPERATURA_CRITICO = 10; // 10°C acima da média
 
 export function gerarSugestao(tipo: TipoAnomalia, geladeira: Geladeira): string {
   switch (tipo) {
@@ -199,147 +121,124 @@ export function calcularMetricas(
   };
 }
 
-export function detectarAnomalias(
-  geladeiras: Geladeira[],
-  registros: RegistroTemperatura[],
-  agoraDate = new Date(),
-): Anomalia[] {
-  const anomalias: Anomalia[] = [];
-  const agora = agoraDate.getTime();
+const HORA = 3_600_000;
+const JANELA_COMPARACAO = 36 * HORA;
 
-  geladeiras.forEach((geladeira) => {
-    if (geladeira.estado === "desligada" || geladeira.estado === "arquivada") return;
-    const metricas = calcularMetricas(geladeira.id, registros);
-    const registrosGeladeira = registros
-      .filter((r) => r.geladeiraId === geladeira.id && r.origem !== "estimativa" && Date.parse(r.dataHora) <= agora)
-      .sort(
-        (a, b) =>
-          new Date(b.dataHora).getTime() - new Date(a.dataHora).getTime(),
-      );
-
-    // 1. Verificar temperatura atual
-    const ultimaMedicao = registrosGeladeira[0];
-    if (ultimaMedicao) {
-      const diffMs = agora - new Date(ultimaMedicao.dataHora).getTime();
-
-      // Verificar se está fora da faixa
-      if (ultimaMedicao.temperatura > FAIXAS_TEMPERATURA.critico.max) {
-        anomalias.push({
-          id: `${geladeira.id}-temp-alta-${ultimaMedicao.dataHora}`,
-          geladeiraId: geladeira.id,
-          tipo: "temperatura_alta",
-          severidade: "critical",
-          titulo: "Temperatura Elevada",
-          descricao: `Temperatura atual de ${ultimaMedicao.temperatura}°C está acima do limite crítico (${FAIXAS_TEMPERATURA.critico.max}°C)`,
-          valorAtual: ultimaMedicao.temperatura,
-          valorEsperado: FAIXAS_TEMPERATURA.ideal.max,
-          dataHora: ultimaMedicao.dataHora,
-          resolvida: false,
-          sugestao: gerarSugestao("temperatura_alta", geladeira),
-        });
-      } else if (ultimaMedicao.temperatura > FAIXAS_TEMPERATURA.ideal.max) {
-        anomalias.push({
-          id: `${geladeira.id}-temp-aceitavel-${ultimaMedicao.dataHora}`,
-          geladeiraId: geladeira.id,
-          tipo: "temperatura_alta",
-          severidade: "warning",
-          titulo: "Temperatura Acima do Ideal",
-          descricao: `Temperatura de ${ultimaMedicao.temperatura}°C está acima da faixa ideal (${FAIXAS_TEMPERATURA.ideal.min}°C a ${FAIXAS_TEMPERATURA.ideal.max}°C)`,
-          valorAtual: ultimaMedicao.temperatura,
-          valorEsperado: FAIXAS_TEMPERATURA.ideal.max,
-          dataHora: ultimaMedicao.dataHora,
-          resolvida: false,
-          sugestao: gerarSugestao("temperatura_alta", geladeira),
-        });
-      }
-
-      // Verificar temperatura muito baixa
-      if (ultimaMedicao.temperatura < FAIXAS_TEMPERATURA.critico.min) {
-        anomalias.push({
-          id: `${geladeira.id}-temp-baixa-${ultimaMedicao.dataHora}`,
-          geladeiraId: geladeira.id,
-          tipo: "temperatura_baixa",
-          severidade: "critical",
-          titulo: "Temperatura Muito Baixa",
-          descricao: `Temperatura de ${ultimaMedicao.temperatura}°C está abaixo do limite crítico`,
-          valorAtual: ultimaMedicao.temperatura,
-          valorEsperado: FAIXAS_TEMPERATURA.ideal.min,
-          dataHora: ultimaMedicao.dataHora,
-          resolvida: false,
-          sugestao: gerarSugestao("temperatura_baixa", geladeira),
-        });
-      }
-
-      // Verificar desvio significativo da média
-      if (metricas && metricas.mediaTemperatura !== undefined) {
-        const diff = ultimaMedicao.temperatura - metricas.mediaTemperatura;
-        if (diff > DESVIO_TEMPERATURA_CRITICO) {
-          anomalias.push({
-            id: `${geladeira.id}-desvio-critico-${ultimaMedicao.dataHora}`,
-            geladeiraId: geladeira.id,
-            tipo: "consumo_anormal",
-            severidade: "critical",
-            titulo: "Desvio de Temperatura Crítico",
-            descricao: `Temperatura atual está ${diff.toFixed(1)}°C acima da média histórica (${metricas.mediaTemperatura}°C)`,
-            valorAtual: ultimaMedicao.temperatura,
-            valorEsperado: metricas.mediaTemperatura,
-            dataHora: ultimaMedicao.dataHora,
-            resolvida: false,
-            sugestao: gerarSugestao("consumo_anormal", geladeira),
-          });
-        }
-      }
-
-      // 2. Verificar falha de comunicação (sem medição há mais de 6 horas)
-      if (diffMs > INTERVALO_SEM_MEDICAO_PARA_FALHA) {
-        anomalias.push({
-          id: `${geladeira.id}-falha-com-${ultimaMedicao.id}`,
-          geladeiraId: geladeira.id,
-          tipo: "falha_comunicacao",
-          severidade: "warning",
-          titulo: "Medição atrasada",
-          descricao: `Nenhuma medição recebida há mais de 6 horas. Última medição em ${new Date(ultimaMedicao.dataHora).toLocaleString("pt-BR")}`,
-          dataHora: new Date(Date.parse(ultimaMedicao.dataHora) + INTERVALO_SEM_MEDICAO_PARA_FALHA).toISOString(),
-          resolvida: false,
-          sugestao: gerarSugestao("falha_comunicacao", geladeira),
-        });
-      }
-    } else {
-      // Sem nenhum registro - anomalia crítica
-      anomalias.push({
-        id: `${geladeira.id}-sem-medicao-${geladeira.estadoDesde ?? geladeira.criadoEm}`,
-        geladeiraId: geladeira.id,
-        tipo: "falha_comunicacao",
-        severidade: "critical",
-        titulo: "Sem Registros",
-        descricao: `Nenhum registro encontrado para ${geladeira.descricao}`,
-        dataHora: new Date(agora).toISOString(),
-        resolvida: false,
-        sugestao: gerarSugestao("falha_comunicacao", geladeira),
-      });
-    }
-
-    // 3. Verificar manutenção vencida (simulado - em produção viria do banco)
-    // Aqui você adicionaria lógica para verificar data de última manutenção
-  });
-
-  return anomalias;
+function leiturasValidas(registros: RegistroTemperatura[], agora: Date) {
+  const grupos = new Map<string, RegistroTemperatura[]>();
+  for (const r of registros) {
+    if (r.origem === "estimativa" || !Number.isFinite(r.temperatura) ||
+        !(Date.parse(r.dataHora) <= agora.getTime())) continue;
+    const lista = grupos.get(r.geladeiraId) ?? [];
+    lista.push(r);
+    grupos.set(r.geladeiraId, lista);
+  }
+  return grupos;
 }
 
+function emOperacao(g: Geladeira) {
+  return g.estado !== "desligada" && g.estado !== "arquivada";
+}
 
-export function gerarCentralNotificacoes(geladeiras: Geladeira[], registros: RegistroTemperatura[], agora = new Date()): NotificacaoInterna[] {
-  const alertas = detectarAnomalias(geladeiras, registros, agora).map(a => {
-    const g = geladeiras.find(g => g.id === a.geladeiraId)!;
-    return {
-      id: `alerta:${a.id}`,
-      tipo: a.severidade === "critical" ? "critica" as const : "aviso" as const,
-      titulo: `${a.titulo} · ${g.codigo} — ${g.descricao}`,
-      mensagem: `${g.local}: ${a.descricao}`,
-      dataHora: a.dataHora,
-      geladeiraId: a.geladeiraId,
-    };
-  });
+function desdeAtivacao(g: Geladeira, r: RegistroTemperatura) {
+  return !g.estadoDesde || Date.parse(r.dataHora) >= Date.parse(g.estadoDesde);
+}
+
+export function pendenciasDiarias(geladeiras: Geladeira[], registros: RegistroTemperatura[], agora: Date) {
+  const dia = diaHora(agora).dia;
+  const grupos = leiturasValidas(registros, agora);
+  return geladeiras.filter(g => emOperacao(g) && !grupos.get(g.id)?.some(r =>
+    desdeAtivacao(g, r) && diaHora(new Date(r.dataHora)).dia === dia));
+}
+
+// Uma amostra por dia anterior evita que várias conferências distorçam a referência.
+function referencia(lista: RegistroTemperatura[], atual: RegistroTemperatura) {
+  const dias = new Set([diaHora(new Date(atual.dataHora)).dia]);
+  const valores: number[] = [];
+  for (const r of lista) {
+    if (Date.parse(atual.dataHora) - Date.parse(r.dataHora) > 14 * 24 * HORA) break;
+    const dia = diaHora(new Date(r.dataHora)).dia;
+    if (dias.has(dia)) continue;
+    dias.add(dia);
+    valores.push(r.temperatura);
+    if (valores.length === 7) break;
+  }
+  if (valores.length < 3) return null;
+  valores.sort((a, b) => a - b);
+  const m = Math.floor(valores.length / 2);
+  return valores.length % 2 ? valores[m] : (valores[m - 1] + valores[m]) / 2;
+}
+
+export function detectarAnomalias(geladeiras: Geladeira[], registros: RegistroTemperatura[], agora = new Date()): Anomalia[] {
+  const grupos = leiturasValidas(registros, agora);
+  const resultado: Anomalia[] = [];
+  for (const g of geladeiras.filter(emOperacao)) {
+    const lista = (grupos.get(g.id) ?? []).filter(r => desdeAtivacao(g, r))
+      .sort((a,b) => Date.parse(b.dataHora) - Date.parse(a.dataHora) || b.id.localeCompare(a.id));
+    const [atual, anterior] = lista;
+    if (!atual) continue;
+    const t = atual.temperatura;
+    const { limiteMin: min, limiteMax: max } = g;
+    const faixa = min != null && max != null && min < max;
+    const fora = faixa && (t < min || t > max);
+    const intervalo = anterior ? Date.parse(atual.dataHora) - Date.parse(anterior.dataHora) : Infinity;
+    const comparar = intervalo > 0 && intervalo <= JANELA_COMPARACAO;
+    const habitual = referencia(lista, atual);
+    const base = habitual ?? (comparar ? anterior.temperatura : null);
+    const desvio = base === null ? 0 : t - base;
+    const salto = comparar ? t - anterior.temperatura : 0;
+    const voltou = faixa && !fora && anterior && (anterior.temperatura < min || anterior.temperatura > max);
+    const recente = agora.getTime() - Date.parse(atual.dataHora) <= JANELA_COMPARACAO;
+    if (!fora && (!recente || voltou || Math.abs(desvio) < VARIACAO_CRITICA)) continue;
+
+    const alta = fora ? t > max : desvio > 0;
+    const tipo = alta ? "temperatura_alta" : "temperatura_baixa";
+    const limite = alta ? max : min;
+    const critico = fora || Math.abs(desvio) >= 2 * VARIACAO_CRITICA;
+    const quando = new Date(atual.dataHora).toLocaleString("pt-BR", {
+      timeZone: FUSO_BPV, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+    });
+    let detalhe = "Última leitura em " + quando + " · " + formatar(t) + " °C.";
+    if (faixa) detalhe += " Faixa de " + formatar(min) + " a " + formatar(max) + " °C.";
+    if (comparar && Math.abs(salto) >= VARIACAO_CRITICA) {
+      detalhe += " " + (salto > 0 ? "Subiu" : "Caiu") + " " + formatar(Math.abs(salto)) +
+        " °C desde a leitura anterior (" + formatar(anterior.temperatura) + " °C).";
+    } else if (habitual !== null) detalhe += " Mediana anterior de " + formatar(habitual) + " °C.";
+    resultado.push({
+      id: [g.id, atual.id, t, tipo, fora ? limite : "variacao", critico].join(":"),
+      geladeiraId: g.id, tipo, severidade: critico ? "critical" : "warning",
+      titulo: fora ? (alta ? "Acima do máximo" : "Abaixo do mínimo")
+        : (alta ? "Alta incomum" : "Queda incomum"),
+      descricao: detalhe + " Confira a temperatura novamente.",
+      valorAtual: t, valorEsperado: (fora ? limite : base) ?? undefined,
+      dataHora: atual.dataHora, resolvida: false,
+    });
+  }
+  return resultado;
+}
+
+export function gerarNotificacoes(geladeiras: Geladeira[], registros: RegistroTemperatura[], agora = new Date(), horario = "09:00"): NotificacaoInterna[] {
+  const { dia, hora } = diaHora(agora);
+  const itens: NotificacaoInterna[] = [];
+  const mapa = new Map(geladeiras.map(g => [g.id, g]));
+  for (const a of detectarAnomalias(geladeiras, registros, agora)) {
+    const g = mapa.get(a.geladeiraId)!;
+    itens.push({
+      id: "alerta:" + a.id, tipo: a.severidade === "critical" ? "critica" : "aviso",
+      titulo: a.titulo + " · " + g.codigo + " — " + g.descricao,
+      mensagem: g.local + ": " + a.descricao, dataHora: a.dataHora, geladeiraId: g.id,
+    });
+  }
+  if (hora >= horario) {
+    const pendentes = pendenciasDiarias(geladeiras, registros, agora);
+    if (pendentes.length) itens.push({
+      id: "resumo:" + dia, tipo: "resumo", titulo: "Medições pendentes de hoje",
+      mensagem: pendentes.length + " de " + geladeiras.filter(emOperacao).length + " equipamentos ainda precisam de medição.",
+      dataHora: new Date(dia + "T" + horario + ":00-03:00").toISOString(),
+    });
+  }
   const prioridade = { critica: 0, aviso: 1, resumo: 2 };
-  return [...gerarNotificacoes(geladeiras, registros, agora), ...alertas].sort((a,b) =>
-    prioridade[a.tipo] - prioridade[b.tipo] || Date.parse(b.dataHora) - Date.parse(a.dataHora));
+  return itens.sort((a,b) => prioridade[a.tipo] - prioridade[b.tipo] || Date.parse(b.dataHora) - Date.parse(a.dataHora));
 }
+
+export const gerarCentralNotificacoes = gerarNotificacoes;

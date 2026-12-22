@@ -24,7 +24,19 @@ async function alterarEstado(id: string, estado: EstadoGeladeira) {
 export async function PATCH(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
-    const { estado } = await req.json();
+    const { estado, limiteMin, limiteMax } = await req.json();
+    if (limiteMin !== undefined || limiteMax !== undefined) {
+      if (!await sessaoValida()) return NextResponse.json({ error: "Acesso restrito" }, { status: 401 });
+      const limpar = limiteMin === null && limiteMax === null;
+      if (!limpar && (!Number.isFinite(limiteMin) || !Number.isFinite(limiteMax) || limiteMin >= limiteMax))
+        return NextResponse.json({ error: "Faixa inválida" }, { status: 400 });
+      await ensureEquipmentStatus();
+      const [g] = await getDb().update(geladeiras).set({ limiteMin, limiteMax })
+        .where(eq(geladeiras.id, id)).returning();
+      if (!g) return NextResponse.json({ error: "Equipamento não encontrado" }, { status: 404 });
+      await addLog("Limites de temperatura", g.codigo + " · " + (limpar ? "Faixa removida" : limiteMin + " a " + limiteMax + " °C"));
+      return NextResponse.json(g);
+    }
     if (!["ligada", "desligada", "arquivada"].includes(estado))
       return NextResponse.json({ error: "Estado inválido" }, { status: 400 });
     return await alterarEstado(id, estado);
