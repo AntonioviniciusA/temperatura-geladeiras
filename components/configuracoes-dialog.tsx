@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ShieldCheck, LockKeyhole, Database, AlertTriangle, Loader2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -55,7 +55,7 @@ function Periodo({id,label,valor,setValor,disabled}:{id:string;label:string;valo
     <label className="flex items-center gap-2 min-h-10 text-sm"><input type="checkbox" checked={valor==="ilimitado"} disabled={disabled} onChange={e=>setValor(e.target.checked?"ilimitado":"365")} className="size-4 accent-primary"/> Guardar por tempo indeterminado</label>
   </div>
 }
-export function ConfiguracoesDialog({open,onClose,onAtualizar}:{open:boolean;onClose:()=>void;onAtualizar:()=>Promise<void>}) {
+export function ConfiguracoesDialog({open,onClose,onAtualizar,children}:{children:ReactNode;open:boolean;onClose:()=>void;onAtualizar:()=>Promise<void>}) {
   const [config,setConfig]=useState<Config|null>(null);
   const [loading,setLoading]=useState(false);
   const [erro,setErro]=useState("");
@@ -85,7 +85,8 @@ export function ConfiguracoesDialog({open,onClose,onAtualizar}:{open:boolean;onC
   }
   return <Dialog open={open} onOpenChange={v=>{if(!v&&!ocupado)onClose();}}>
     <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
-      <DialogHeader><DialogTitle>Configurações</DialogTitle><DialogDescription>Segurança e retenção de dados do sistema.</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>Configurações</DialogTitle><DialogDescription>Notificações, segurança e retenção de dados.</DialogDescription></DialogHeader>
+      {children}
       {loading&&<div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="size-4 animate-spin"/> Carregando...</div>}
       {erro&&<p role="alert" className="text-sm text-destructive">{erro}</p>}
       {config&&!loading&&<>

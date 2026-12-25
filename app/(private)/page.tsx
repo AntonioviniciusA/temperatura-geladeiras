@@ -420,8 +420,6 @@ export default function Home() {
           )}
         </div>
 
-        <NotificationSettings {...notificacoesDispositivo} />
-
         <section>
           <div className="flex justify-between mb-4">
             <h2 className="font-semibold">Geladeiras ({geladeirasVisiveis.length})</h2>
@@ -508,7 +506,9 @@ export default function Home() {
         <QRCodeDialog open={showQRCode} onClose={() => setShowQRCode(false)} />
       )}
 
-      <ConfiguracoesDialog open={showConfiguracoes} onClose={() => setShowConfiguracoes(false)} onAtualizar={carregarDados} />
+      <ConfiguracoesDialog open={showConfiguracoes} onClose={() => setShowConfiguracoes(false)} onAtualizar={carregarDados}>
+        <NotificationSettings {...notificacoesDispositivo} />
+      </ConfiguracoesDialog>
       {showFaltantes && (
         <FaltantesView
           geladeiras={geladeirasAtivas}

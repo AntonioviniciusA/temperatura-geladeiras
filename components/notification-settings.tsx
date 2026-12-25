@@ -26,10 +26,10 @@ export function NotificationSettings({
         {isSupported && permission === "default" && <button type="button" onClick={requestPermission}
           className="shrink-0 min-h-11 px-3 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium">Ativar</button>}
       </div>
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <label htmlFor="horario-notificacoes" className="flex gap-2 items-center text-sm font-medium"><Clock className="w-4 h-4 text-muted-foreground" /> Lembrete diário (Brasília)</label>
         <input id="horario-notificacoes" type="time" value={notificationTime} onChange={(e) => updateNotificationTime(e.target.value)}
-          className="min-h-11 shrink-0 px-2 py-1.5 bg-input border border-border rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring" />
+          className="min-h-11 max-w-full min-w-0 ml-auto px-2 py-1.5 bg-input border border-border rounded-lg text-base text-foreground focus:outline-none focus:ring-2 focus:ring-ring" />
       </div>
       {permissionError && <p className="text-sm text-destructive" role="alert">{permissionError}</p>}
       <p className="text-xs text-muted-foreground">No iPhone, adicione o site à Tela de Início e abra o atalho para ativar. Os lembretes dependem do painel aberto.</p>
