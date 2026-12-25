@@ -1,37 +1,26 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import type { Geladeira, RegistroTemperatura } from "@/lib/types";
 import {
   X,
   ChevronLeft,
   ChevronRight,
   Calendar as CalendarIcon,
-  Filter,
+  ChevronDown,
   Edit3,
   Check,
   Sparkles,
-  Thermometer,
+
 } from "lucide-react";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import {
   format,
   startOfMonth,
   endOfMonth,
   eachDayOfInterval,
   parseISO,
-  getMonth,
-  getYear,
-  addDays,
+  eachMonthOfInterval,
   subDays,
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -70,8 +59,9 @@ export function FaltantesView({
   const hoje = parseISO(diaBrasilia(new Date()));
   const ontem = subDays(hoje, 1);
 
-  const [anoSelecionado, setAnoSelecionado] = useState<number>(ontem.getFullYear());
-  const [mesSelecionado, setMesSelecionado] = useState<number>(ontem.getMonth());
+  const [periodo, setPeriodo] = useState(format(ontem, "yyyy-MM"));
+  const [selecao, setSelecao] = useState("");
+  const ativo = useRef<HTMLButtonElement>(null);
   const [filtroGeladeira, setFiltroGeladeira] = useState<string>("todos");
   const [editandoDia, setEditandoDia] = useState<{ gid: string; dataISO: string } | null>(null);
   const [editValor, setEditValor] = useState<string>("");
@@ -88,14 +78,18 @@ export function FaltantesView({
   const pedidosPeriodo=useMemo(()=>EXIBIR_REGULARIZACAO_AGOSTO ? listarFaltantes(geladeiras,registros,INICIO_HISTORICO_AGOSTO) : [],[geladeiras,registros]);
   const { toast } = useToast();
 
-  const anosDisponiveis = useMemo(() => {
-    const anos = new Set<number>();
-    if (registros.length === 0) return [hoje.getFullYear()];
-    registros.forEach((r) => anos.add(getYear(parseISO(r.dataHora))));
-    anos.add(hoje.getFullYear());
-    anos.add(ontem.getFullYear());
-    return Array.from(anos).sort((a, b) => a - b);
-  }, [registros]);
+  const limite = format(ontem, "yyyy-MM-dd");
+  const primeiroDia = geladeiras.reduce((min, g) => {
+    const inicio = inicioRegistro(g, diasReais);
+    return inicio && inicio < min ? inicio : min;
+  }, limite);
+  const corte = historicoDesde?.slice(0, 10) || "";
+  const inicio = corte > primeiroDia && corte <= limite ? corte : primeiroDia;
+  const meses = useMemo(() => eachMonthOfInterval({
+    start: parseISO(inicio), end: parseISO(limite),
+  }).map(data => format(data, "yyyy-MM")), [inicio, limite]);
+  const indiceMes = Math.max(0, meses.indexOf(periodo));
+  const mes = meses[indiceMes];
 
   const getTemperaturaDia = (gid: string, data: Date) => {
     const dados = indice.get(gid + ":" + format(data, "yyyy-MM-dd"));
@@ -105,7 +99,7 @@ export function FaltantesView({
 
   const dadosMes = useMemo(() => {
     if (geladeiras.length === 0) return [];
-    const inicio = startOfMonth(new Date(anoSelecionado, mesSelecionado, 1));
+    const inicio = startOfMonth(parseISO(mes + "-01"));
     const fim = endOfMonth(inicio);
     const diasDoMes = eachDayOfInterval({ start: inicio, end: fim });
     const geladeirasFiltradas = filtroGeladeira === "todos"
@@ -142,54 +136,32 @@ export function FaltantesView({
       });
     }
     return resultado;
-  }, [geladeiras, registros, anoSelecionado, mesSelecionado, filtroGeladeira, historicoDesde]);
+  }, [geladeiras, registros, mes, limite, filtroGeladeira, historicoDesde]);
 
   const totalRegistrosFaltantes = useMemo(() => {
     return dadosMes.reduce((acc, dia) => acc + dia.faltantesNoDia, 0);
-  }, [dadosMes]);
-
-  const totalDiasComFaltantes = useMemo(() => {
-    return dadosMes.filter((d) => d.faltantesNoDia > 0).length;
   }, [dadosMes]);
 
   const diasComFaltantes = useMemo(() => {
     return dadosMes.filter((d) => d.faltantesNoDia > 0);
   }, [dadosMes]);
 
-  const handleAnoAnterior = () => {
-    const idx = anosDisponiveis.indexOf(anoSelecionado);
-    if (idx > 0) {
-      setAnoSelecionado(anosDisponiveis[idx - 1]);
-    }
-  };
+  const indiceDia = diasComFaltantes.findIndex(d => d.dataISO >= selecao);
+  const posicao = indiceDia < 0 ? diasComFaltantes.length - 1 : indiceDia;
+  const dia = diasComFaltantes[posicao];
+  const ocupado = preenchendo || !!savingId;
 
-  const handleAnoProximo = () => {
-    const idx = anosDisponiveis.indexOf(anoSelecionado);
-    if (idx < anosDisponiveis.length - 1) {
-      setAnoSelecionado(anosDisponiveis[idx + 1]);
-    }
-  };
+  useEffect(() => {
+    ativo.current?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [dia?.dataISO, filtroGeladeira]);
 
-  const handleMesAnterior = () => {
-    if (mesSelecionado === 0) {
-      if (anosDisponiveis.includes(anoSelecionado - 1)) {
-        setMesSelecionado(11);
-        setAnoSelecionado(anoSelecionado - 1);
-      }
-    } else {
-      setMesSelecionado(mesSelecionado - 1);
-    }
+  const navegar = (dataISO = "") => {
+    cancelarEdicao();
+    setSelecao(dataISO);
   };
-
-  const handleMesProximo = () => {
-    if (mesSelecionado === 11) {
-      if (anosDisponiveis.includes(anoSelecionado + 1)) {
-        setMesSelecionado(0);
-        setAnoSelecionado(anoSelecionado + 1);
-      }
-    } else {
-      setMesSelecionado(mesSelecionado + 1);
-    }
+  const mudarMes = (valor: string) => {
+    setPeriodo(valor);
+    navegar();
   };
 
   const iniciarEdicao = (gid: string, dataISO: string) => {
@@ -270,79 +242,74 @@ export function FaltantesView({
     }
   };
 
-  const showGeladeiraCol = filtroGeladeira === "todos" && geladeiras.length > 1;
-
+  const seta = "size-11 shrink-0 rounded-xl border flex items-center justify-center disabled:opacity-30 hover:bg-secondary";
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-2 sm:p-4 z-50">
-      <Card className="w-full max-w-6xl max-h-[95vh] overflow-hidden flex flex-col">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-xl font-bold flex items-center gap-2 flex-wrap">
-            <CalendarIcon className="w-5 h-5 text-primary" />
-            Dias sem Registro
-            {totalDiasComFaltantes > 0 && (
-              <div className="flex items-center gap-2 flex-wrap">
-                <Badge variant="destructive">{totalDiasComFaltantes} dias</Badge>
-                <Badge variant="warning" className="bg-yellow-500 text-white">
-                  {totalRegistrosFaltantes} registros
-                </Badge>
-              </div>
-            )}
-          </CardTitle>
-          <Button variant="ghost" size="icon" disabled={preenchendo} onClick={onClose}>
-            <X className="w-5 h-5" />
-          </Button>
-        </CardHeader>
-        <CardContent className="flex-1 overflow-y-auto space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="icon" onClick={handleAnoAnterior}
-                disabled={anosDisponiveis.indexOf(anoSelecionado) <= 0}>
-                <ChevronLeft className="w-4 h-4" />
-              </Button>
-              <h2 className="text-lg font-bold min-w-[70px] text-center">{anoSelecionado}</h2>
-              <Button variant="ghost" size="icon" onClick={handleAnoProximo}
-                disabled={anosDisponiveis.indexOf(anoSelecionado) >= anosDisponiveis.length - 1}>
-                <ChevronRight className="w-4 h-4" />
-              </Button>
-              <div className="mx-2 h-6 w-px bg-border" />
-              <Button variant="ghost" size="icon" onClick={handleMesAnterior}>
-                <ChevronLeft className="w-4 h-4" />
-              </Button>
-              <h2 className="text-lg font-semibold min-w-[110px] text-center">
-                {MESES[mesSelecionado]}
-              </h2>
-              <Button variant="ghost" size="icon" onClick={handleMesProximo}>
-                <ChevronRight className="w-4 h-4" />
-              </Button>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="min-w-[220px]">
-                <Select value={filtroGeladeira} onValueChange={setFiltroGeladeira}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Todas as geladeiras" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="todos">Todas as geladeiras</SelectItem>
-                    {geladeiras.map((g) => (
-                      <SelectItem key={g.id} value={g.id}>{g.codigo} - {g.descricao}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <Button
-                variant="ghost"
-                onClick={() => { setFiltroGeladeira("todos"); }}
-              >
-                <Filter className="w-4 h-4 mr-1" /> Limpar
-              </Button>
-              {totalRegistrosFaltantes > 0 && (
-                <Button disabled={preenchendo || !!savingId} onClick={preencherTodosComMedia} className="flex items-center gap-1">
-                  <Sparkles className="w-4 h-4" /> Preencher mês
-                </Button>
-              )}
-            </div>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 sm:p-4">
+      <section role="dialog" aria-modal="true" aria-label="Dias sem registro" inert={!!pedidosMedia}
+        className="flex h-dvh w-full max-w-3xl flex-col overflow-y-auto overscroll-contain bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:h-[92dvh] sm:rounded-2xl">
+        <header className="shrink-0 space-y-3 border-b px-3 py-3 sm:px-6">
+          <div className="flex items-center justify-between gap-1">
+            <h2 className="flex items-center gap-2 text-lg font-bold sm:text-xl">
+              <CalendarIcon className="size-5 text-primary" /> Dias sem registro
+            </h2>
+            <button className="grid size-11 place-items-center" aria-label="Fechar" disabled={ocupado} onClick={onClose}><X size={21} /></button>
           </div>
-
+          <div className="flex items-center gap-2">
+            <button className={seta} aria-label="Mês anterior" disabled={ocupado || !indiceMes}
+              onClick={() => mudarMes(meses[indiceMes - 1])}><ChevronLeft size={20} /></button>
+            <label className="relative flex h-11 min-w-0 flex-1 items-center justify-center gap-1 rounded-xl bg-secondary/60 font-semibold focus-within:ring-2 focus-within:ring-primary">
+              {format(parseISO(mes + "-01"), "MMMM yyyy", { locale: ptBR }).replace(/^./, c => c.toUpperCase())}
+              <ChevronDown size={16} />
+              <select className="absolute inset-0 size-full cursor-pointer opacity-0" aria-label="Mês e ano"
+                value={mes} disabled={ocupado} onChange={e => mudarMes(e.target.value)}>
+                {meses.map(m => <option key={m} value={m}>{MESES[Number(m.slice(5)) - 1]} {m.slice(0,4)}</option>)}
+              </select>
+            </label>
+            <button className={seta} aria-label="Próximo mês" disabled={ocupado || indiceMes === meses.length - 1}
+              onClick={() => mudarMes(meses[indiceMes + 1])}><ChevronRight size={20} /></button>
+          </div>
+          <div className="flex items-center gap-2">
+            <select className="h-11 min-w-0 flex-1 truncate rounded-xl border bg-card px-3 text-base"
+              aria-label="Geladeira" disabled={ocupado} value={filtroGeladeira}
+              onChange={e => { setFiltroGeladeira(e.target.value); navegar(); }}>
+              <option value="todos">Todas as geladeiras</option>
+              {geladeiras.map(g => <option key={g.id} value={g.id}>{g.codigo} · {g.descricao}</option>)}
+            </select>
+            {filtroGeladeira !== "todos" && <button className={seta} disabled={ocupado} aria-label="Limpar filtro"
+              onClick={() => { setFiltroGeladeira("todos"); navegar(); }}><X size={18} /></button>}
+          </div>
+          {dia && <>
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <div className="text-sm">
+                <b>{diasComFaltantes.length} {diasComFaltantes.length === 1 ? "dia pendente" : "dias pendentes"}</b>
+                <p className="text-xs text-muted-foreground">{totalRegistrosFaltantes} {totalRegistrosFaltantes === 1 ? "registro faltante" : "registros faltantes"}</p>
+              </div>
+              <Button variant="outline" className="h-11 px-2 text-primary" disabled={ocupado} onClick={preencherTodosComMedia}>
+                <Sparkles /> Preencher mês
+              </Button>
+            </div>
+            <nav aria-label="Dias pendentes" className="flex items-center gap-1">
+              <button className={seta} disabled={ocupado || posicao === 0} aria-label="Dia pendente anterior"
+                onClick={() => navegar(diasComFaltantes[posicao - 1].dataISO)}><ChevronLeft size={18} /></button>
+              <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain py-1">
+                {diasComFaltantes.map(d => {
+                  const selecionado = d === dia;
+                  return (
+                    <button key={d.dataISO} ref={selecionado ? ativo : null} aria-pressed={selecionado}
+                      aria-label={format(d.data, "dd/MM/yyyy") + ", pendências: " + d.faltantesNoDia}
+                      disabled={ocupado} onClick={() => navegar(d.dataISO)}
+                      className={`flex min-w-12 flex-1 flex-col items-center rounded-xl border py-1.5 focus-visible:outline-offset-[-3px] ${selecionado ? "border-primary bg-primary text-primary-foreground" : "hover:bg-secondary"}`}>
+                      <span className="text-xs capitalize">{format(d.data, "EEEE", { locale: ptBR }).slice(0, 3)}</span>
+                      <strong className="text-lg">{format(d.data, "dd")}</strong>
+                    </button>
+                  );
+                })}
+              </div>
+              <button className={seta} disabled={ocupado || posicao === diasComFaltantes.length - 1} aria-label="Próximo dia pendente"
+                onClick={() => navegar(diasComFaltantes[posicao + 1].dataISO)}><ChevronRight size={18} /></button>
+            </nav>
+          </>}
+        </header>
           {EXIBIR_REGULARIZACAO_AGOSTO && (
             <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 space-y-2">
               <p className="text-sm font-semibold">Regularizar histórico desde 01/08/2026</p>
@@ -350,162 +317,69 @@ export function FaltantesView({
               <Button type="button" disabled={preenchendo||!!savingId} onClick={()=>solicitarMedia(pedidosPeriodo,true)} className="w-full min-h-11 gap-2"><Sparkles className="size-4"/>Preencher período e manter desde agosto</Button>
             </div>
           )}
-          {dadosMes.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">
-              Nenhuma geladeira selecionada
+        {!dia ? (
+          <p role="status" className="p-8 text-center text-muted-foreground">
+            {dadosMes.some(d => d.totalNoDia) ? "Nenhuma pendência neste mês." : "Sem histórico para esta seleção."}
+          </p>
+        ) : (
+          <div key={dia.dataISO + filtroGeladeira} className="min-h-48 flex-1 overflow-y-auto px-3 sm:px-6">
+            <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b bg-card py-3">
+              <div aria-live="polite">
+                <h3 className="font-semibold capitalize">{format(dia.data, "EEEE, dd/MM", { locale: ptBR })}</h3>
+                <p className="text-sm text-muted-foreground">{dia.faltantesNoDia} de {dia.totalNoDia} sem registro</p>
+              </div>
+              <Button className="h-11 px-3" disabled={ocupado} onClick={() => preencherDiaComMedia(dia)}>
+                <Sparkles /> Preencher dia
+              </Button>
             </div>
-          ) : diasComFaltantes.length === 0 ? (
-            <div className="text-center py-6 bg-secondary/30 rounded-lg text-muted-foreground">
-              ✅ Nenhum dia faltante para o período selecionado.
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {diasComFaltantes.map((dia) => {
-                const isWeekend = dia.data.getDay() === 0 || dia.data.getDay() === 6;
-                const isSavingDay = preenchendo;
+            <ul className="divide-y">
+              {dia.porGeladeira.map(({ geladeira: g, idRow, temperatura, sugestao }) => {
+                const editando = editandoDia?.gid === g.id && editandoDia.dataISO === dia.dataISO;
+                const estimada = indice.get(g.id + ":" + dia.dataISO)?.quantidadeReal === 0;
                 return (
-                  <Card key={dia.dataISO} className={isWeekend ? "border-yellow-300/50" : ""}>
-                    <CardHeader className="py-3 px-4 flex flex-row items-center justify-between space-y-0 bg-secondary/20">
-                      <div className="flex items-center gap-3 flex-wrap">
-                        <div>
-                          <div className="font-bold text-base">
-                            {format(dia.data, "dd/MM/yyyy", { locale: ptBR })}
-                          </div>
-                          <div className="text-xs text-muted-foreground capitalize">
-                            {format(dia.data, "EEEE", { locale: ptBR })}
-                          </div>
-                        </div>
-                        <Badge variant="destructive">
-                          {dia.faltantesNoDia} de {dia.totalNoDia} faltante{dia.faltantesNoDia > 1 ? "s" : ""}
-                        </Badge>
+                  <li key={idRow} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                    <div className="min-w-0 flex-auto basis-24 [overflow-wrap:anywhere]">
+                      <div className="font-semibold">{g.codigo} <span className="text-sm font-normal text-muted-foreground">{g.local}</span></div>
+                      {temperatura === null ? <span className="text-xs font-medium text-destructive">Sem registro</span>
+                        : <span className="text-xs text-muted-foreground">{estimada ? "Estimativa" : "Registrado"}</span>}
+                    </div>
+                    {temperatura !== null ? (
+                      <strong>{temperatura.toFixed(1).replace(".", ",")} °C</strong>
+                    ) : editando ? (
+                      <div className="flex w-full items-center gap-2 sm:w-auto">
+                        <input type="number" step="0.1" value={editValor} onChange={e => setEditValor(e.target.value)}
+                          className="h-11 min-w-0 flex-1 rounded-lg border bg-background px-2 text-base"
+                          aria-label={"Temperatura de " + g.codigo} placeholder="Temp. °C" autoFocus disabled={ocupado} />
+                        {sugestao !== null && <Button className="size-11" variant="secondary" disabled={ocupado}
+                          aria-label="Usar média" onClick={() => salvarEdicao(g.id, dia.dataISO, true)}><Sparkles /></Button>}
+                        <Button className="size-11" disabled={ocupado} aria-label="Salvar temperatura"
+                          onClick={() => salvarEdicao(g.id, dia.dataISO)}><Check /></Button>
+                        <Button className="size-11" variant="outline" disabled={ocupado} aria-label="Cancelar edição"
+                          onClick={cancelarEdicao}><X /></Button>
                       </div>
-                      <Button
-                        size="sm"
-                        onClick={() => preencherDiaComMedia(dia)}
-                        disabled={isSavingDay || !!savingId}
-                        className="flex items-center gap-1"
-                      >
-                        <Sparkles className="w-4 h-4" />
-                        Preencher dia
-                      </Button>
-                    </CardHeader>
-                    <CardContent className="p-0">
-                      <div className="border rounded-lg overflow-hidden m-3">
-                        <table className="w-full text-sm">
-                          <thead className="bg-secondary/50">
-                            <tr>
-                              {showGeladeiraCol && (
-                                <th className="px-3 py-2 text-left font-medium">Geladeira</th>
-                              )}
-                              <th className="px-3 py-2 text-left font-medium">Status</th>
-                              <th className="px-3 py-2 text-right font-medium">Ação</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {dia.porGeladeira.map((p) => {
-                              const isEditing = editandoDia?.gid === p.geladeira.id &&
-                                editandoDia?.dataISO === dia.dataISO;
-                              const isSaving = preenchendo || savingId === p.idRow;
-                              return (
-                                <tr key={p.idRow} className={isSaving ? "opacity-50" : ""}>
-                                  {showGeladeiraCol && (
-                                    <td className="px-3 py-2 border-t">
-                                      <div className="font-semibold">{p.geladeira.codigo}</div>
-                                      <div className="text-[11px] text-muted-foreground">{p.geladeira.local}</div>
-                                    </td>
-                                  )}
-                                  <td className="px-3 py-2 border-t">
-                                    {p.temperatura !== null ? (
-                                      <Badge variant="default">
-                                        <Thermometer className="w-3 h-3 mr-1" />
-                                        {p.temperatura.toFixed(1)}°C{indice.get(p.geladeira.id + ":" + dia.dataISO)?.quantidadeReal === 0 ? " · Estimativa" : ""}
-                                      </Badge>
-                                    ) : (
-                                      <Badge variant="destructive">Sem registro</Badge>
-                                    )}
-                                  </td>
-                                  <td className="px-3 py-2 border-t text-right">
-                                    {p.temperatura !== null ? (
-                                      <span className="text-xs text-muted-foreground">Concluído</span>
-                                    ) : isEditing ? (
-                                      <div className="flex items-center justify-end gap-1 flex-wrap">
-                                        <input
-                                          type="number"
-                                          step="0.1"
-                                          value={editValor}
-                                          onChange={(e) => setEditValor(e.target.value)}
-                                          className="w-20 px-2 py-1 bg-background border rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-primary"
-                                          placeholder="Temp"
-                                          autoFocus
-                                          disabled={isSaving}
-                                        />
-                                        <Button
-                                          size="sm"
-                                          variant="secondary"
-                                          disabled={isSaving}
-                                          onClick={() => salvarEdicao(p.geladeira.id, dia.dataISO, true)}
-                                          title="Usar média das medições mais próximas"
-                                        >
-                                          <Sparkles className="w-3 h-3" />
-                                        </Button>
-                                        <Button
-                                          size="sm"
-                                          disabled={isSaving}
-                                          onClick={() => salvarEdicao(p.geladeira.id, dia.dataISO, false)}
-                                        >
-                                          <Check className="w-3 h-3" />
-                                        </Button>
-                                        <Button
-                                          size="sm"
-                                          variant="ghost"
-                                          disabled={isSaving}
-                                          onClick={cancelarEdicao}
-                                        >
-                                          <X className="w-3 h-3" />
-                                        </Button>
-                                      </div>
-                                    ) : (
-                                      <div className="flex items-center justify-end gap-1">
-                                        {p.sugestao !== null && (
-                                          <Button
-                                            size="sm"
-                                            variant="secondary"
-                                            disabled={isSaving}
-                                            onClick={() => solicitarMedia([{ geladeiraId: p.geladeira.id, dia: dia.dataISO }])}
-                                            title={`Média sugerida: ${p.sugestao.toFixed(1)}°C`}
-                                          >
-                                            <Sparkles className="w-3 h-3 mr-1" />
-                                            {p.sugestao.toFixed(1)}°C
-                                          </Button>
-                                        )}
-                                        <Button
-                                          size="sm"
-                                          variant="secondary"
-                                          disabled={isSaving}
-                                          onClick={() => iniciarEdicao(p.geladeira.id, dia.dataISO)}
-                                        >
-                                          <Edit3 className="w-3 h-3 mr-1" /> Digitar
-                                        </Button>
-                                      </div>
-                                    )}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
+                    ) : (
+                      <div className="ml-auto flex items-center gap-1.5">
+                        {sugestao !== null && <Button variant="secondary" className="h-11 gap-1 px-2 tabular-nums" disabled={ocupado}
+                          aria-label={`Usar média de ${sugestao.toFixed(1)} °C para ${g.codigo}`}
+                          onClick={() => solicitarMedia([{ geladeiraId: g.id, dia: dia.dataISO }])}>
+                          <Sparkles /> {sugestao.toFixed(1).replace(".", ",")} °C
+                        </Button>}
+                        <Button variant="outline" className="h-11 gap-1 px-2" disabled={ocupado}
+                          aria-label={"Digitar temperatura de " + g.codigo} onClick={() => iniciarEdicao(g.id, dia.dataISO)}>
+                          <Edit3 /> Digitar
+                        </Button>
                       </div>
-                    </CardContent>
-                  </Card>
+                    )}
+                  </li>
                 );
               })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            </ul>
+          </div>
+        )}
+      </section>
       {pedidosMedia && (
         <div className="absolute inset-0 bg-black/60 flex items-center justify-center p-4 z-[60]">
-          <form className="bg-card border rounded-xl p-5 w-full max-w-sm space-y-4" role="dialog" aria-modal="true" aria-label="Autorizar estimativas" onSubmit={e => { e.preventDefault(); void confirmarMedia(); }}>
+          <form className="max-h-full overflow-y-auto bg-card border rounded-xl p-5 w-full max-w-sm space-y-4" role="dialog" aria-modal="true" aria-label="Autorizar estimativas" onSubmit={e => { e.preventDefault(); void confirmarMedia(); }}>
             <h2 className="text-lg font-semibold">Autorizar preenchimento pela média</h2>
             <p className="text-sm text-muted-foreground">{pedidosMedia.length} registro(s) serão estimados com base em medições reais mais próximas. Não substituem medições reais.</p>
             {regularizarAgosto&&<label className="flex gap-2 text-sm text-destructive items-start"><input type="checkbox" checked={confirmarExclusao} onChange={e=>setConfirmarExclusao(e.target.checked)} disabled={preenchendo} className="size-4 mt-1 shrink-0"/> Confirmo a exclusão definitiva de todos os registros anteriores a 01/08/2026. Exporte o histórico antes de continuar, se necessário.</label>}
@@ -524,3 +398,4 @@ export function FaltantesView({
     </div>
   );
 }
+
